@@ -15,6 +15,7 @@ from torch.utils.data import DataLoader
 from inference import create_model as create_inference_model
 from inference import load_weights as load_inference_weights
 from convert_legacy import flatten_legacy_state_dict
+from legacy_state_keys import LEGACY_STATE_KEYS
 
 import torch
 import parasail
@@ -38,6 +39,7 @@ STATIC_MODEL_NAMES = {
     "default": "default",
     "tinynoskipx0111": "TINYX0111",
     "tinynoskipx011": "TINYX011",
+    "pure-mixer-int8": "TINYX011_PURE_MIXER_INT8",
     "tinynoskipx01": "TINYX01",
     "tinynoskipx2": "TINYX2",
     "tinynoskipx3": "TINYX3",
@@ -275,21 +277,20 @@ def load_model(
     device = torch.device(device)
     weights = os.path.join(dirname, 'weights_%s.tar' % weights)
 
+    model, model_name = _load_inference_model(dirname, modeltype)
+    defaults = getattr(model, "basecaller_defaults", {})
     basecall_params = {
-        "chunksize": chunksize or 4000,
-        "overlap": overlap or 500,
-        "batchsize": batchsize or 64,
+        "chunksize": chunksize or defaults.get("chunksize", 4000),
+        "overlap": overlap or defaults.get("overlap", 500),
+        "batchsize": batchsize or defaults.get("batchsize", 64),
         "quantize": False if quantize is None else quantize,
     }
-    model, model_name = _load_inference_model(dirname, modeltype)
     model.config = {"basecaller": basecall_params}
 
-    state = torch.load(weights, map_location=device)
-    load_inference_weights(
-        model,
-        flatten_legacy_state_dict(model_name, state),
-        map_location=device,
-    )
+    if model_name in LEGACY_STATE_KEYS:
+        state = torch.load(weights, map_location=device)
+        weights = flatten_legacy_state_dict(model_name, state)
+    load_inference_weights(model, weights, map_location=device)
 
     if half is None:
         half = device.type == "cuda" and half_supported()

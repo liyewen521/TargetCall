@@ -13,7 +13,7 @@ import os
 
 import torch
 
-from inference import MODEL_CLASSES, WEIGHTS_DIRECTORY, create_model, to_deploy_shapes
+from inference import WEIGHTS_DIRECTORY, create_model, to_deploy_shapes
 from legacy_state_keys import LEGACY_STATE_KEYS
 
 
@@ -64,7 +64,7 @@ def convert(model_name, weights_path, output_path=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", choices=sorted(MODEL_CLASSES))
+    parser.add_argument("model", choices=sorted(LEGACY_STATE_KEYS))
     parser.add_argument("weights", help="original TargetCall weights_*.tar")
     parser.add_argument("-o", "--output", default=None, help="output .pt path")
     args = parser.parse_args()

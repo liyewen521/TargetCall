@@ -43,6 +43,7 @@ bonito.py               basecaller CLI entry point (`python -m bonito`)
 basecaller.py           basecalling and CTC decoding
 inference.py            model registry and loaders
 default.py, tinyx*.py   explicit per-model networks
+pure_mixer.py           Pure INT8 MLP-Mixer v2 for CPU inference
 util.py, bio.py, ...    basecalling support modules
 convert_legacy.py       converts original checkpoints to flattened weights
 checkpoints/            model weights
@@ -65,18 +66,17 @@ All models are stored under `checkpoints/`.
 
 ## Standalone inference models
 
-Each model has its own file and declares every convolution and batch-norm layer
-explicitly in `__init__` and `forward`; there are no block wrappers or generated
-layer specs. The layers use the hardware-friendly layout: 2D convolutions with a
-singleton height dimension (`[batch, channels, 1, length]`) and an NDWC output
-`[batch, 1, time, 5]` with a final `Softmax`. These modules only depend on
-PyTorch: they do not import the basecalling code and do not read `config.toml`.
+Each network lives in its own PyTorch module and returns NDWC probabilities
+`[batch, 1, time, 5]` after softmax. The convolutional models define their
+layers explicitly. The Pure INT8 Mixer uses shifted windows and quantized
+linear layers. All models can run independently of the basecaller and TOML files.
 
 | File | Class | Model name |
 | --- | --- | --- |
 | `default.py` | `DefaultModel` | `default` |
 | `tinyx0111.py` | `TinyX0111Model` | `TINYX0111` |
 | `tinyx011.py` | `TinyX011Model` | `TINYX011` |
+| `pure_mixer.py` | `PureMLPMixerINT8` | `TINYX011_PURE_MIXER_INT8` |
 | `tinyx01.py` | `TinyX01Model` | `TINYX01` |
 | `tinyx2.py` | `TinyX2Model` | `TINYX2` |
 | `tinyx3.py` | `TinyX3Model` | `TINYX3` |
@@ -108,10 +108,32 @@ with torch.no_grad():
 - Input layout: `[batch, 1, 1, samples]` (NCHW with a singleton height).
 - Output layout: `[batch, 1, time, 5]` softmax probabilities (NDWC, class last),
   where `time = (samples - 1) // stride + 1` and `stride` is `3`.
-- Supported names: `default`, `TINYX0111`, `TINYX011`, `TINYX01`, `TINYX2`,
-  `TINYX3`.
 - Calling `load_model("TINYX011")` without a path defaults to
   `checkpoints/TINYX011.pt`.
+
+### Pure INT8 MLP-Mixer v2
+
+`load_model("TINYX011_PURE_MIXER_INT8")` loads the bundled
+[`weights_2.tar`](checkpoints/TINYX011_PURE_MIXER_INT8/weights_2.tar) directly.
+Keep the packed weights and quantization metadata intact by skipping
+`convert_legacy.py` for this model.
+
+```python
+import torch
+from inference import load_model
+
+model = load_model("TINYX011_PURE_MIXER_INT8", device="cpu")
+with torch.no_grad():
+    probabilities = model(torch.randn(2, 1, 1, 3996))
+assert probabilities.shape == (2, 1, 1332, 5)
+```
+
+The model uses 50 quantized linear layers and requires CPU INT8 kernels.
+For the CLI, select `--device cpu`. The basecaller recognizes the checkpoint
+directory or `--modeltype pure-mixer-int8` and defaults to 3,996 samples per
+chunk, 498 samples of overlap and a batch size of 32. Software inference was
+checked against the `main` checkpoint on PyTorch 2.1.2. The RHB-Lite deployment
+artifacts below apply to `tinyx3_ivfs` only.
 
 ### Building a model without weights
 
@@ -123,7 +145,7 @@ model = create_model("TINYX3")
 
 `create_model` raises `ValueError` for unknown names.
 
-### Weights
+### Convolutional model weights
 
 Each model is its own class with its own flat layer names, so it loads a
 flattened `state_dict` whose keys match `model.state_dict()`. Original
@@ -194,7 +216,7 @@ python -m bonito basecaller checkpoints/TINYX011 reads/ \
 ```
 
 `--modeltype` maps to the standalone classes as `default`, `tinynoskipx0111`,
-`tinynoskipx011`, `tinynoskipx01`, `tinynoskipx2`, and `tinynoskipx3`.
+`tinynoskipx011`, `pure-mixer-int8`, `tinynoskipx01`, `tinynoskipx2`, and `tinynoskipx3`.
 
 ## ACCESS IVFS / RHB-Lite deployment
 

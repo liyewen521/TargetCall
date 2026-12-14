@@ -12,6 +12,7 @@ MODEL_SETTINGS = {
     "default": (512, "default"),
     "TINYX0111": (1600, "tinynoskipx0111"),
     "TINYX011": (3200, "tinynoskipx011"),
+    "TINYX011_PURE_MIXER_INT8": (32, "pure-mixer-int8"),
     "TINYX01": (6400, "tinynoskipx01"),
     "TINYX2": (12800, "tinynoskipx2"),
     "TINYX3": (25600, "tinynoskipx3"),

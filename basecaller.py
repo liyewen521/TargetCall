@@ -19,7 +19,7 @@ from aligner import align_map, Aligner
 from bio import CTCWriter, Writer, biofmt
 from fast5 import get_reads, get_read_groups, read_chunks
 from parallel import process_cancel, process_map
-from util import __models__, column_to_set, load_model, init
+from util import STATIC_MODEL_NAMES, __models__, column_to_set, load_model, init
 from util import mean_qscore_from_qstring, chunk, stitch, batchify, unbatchify
 
 
@@ -58,7 +58,9 @@ def compute_scores(model, batch):
     Compute scores for model.
     """
     with torch.no_grad():
-        device = next(model.parameters()).device
+        # Packed INT8 layers have buffers but no floating-point parameters.
+        parameter = next(model.parameters(), None)
+        device = parameter.device if parameter is not None else next(model.buffers()).device
         chunks = batch.unsqueeze(2).to(device)
         if device.type == 'cuda':
             chunks = chunks.to(torch.half)
@@ -248,13 +250,6 @@ def argparser():
         "--modeltype",
         default=None,
         type=str,
-        choices=[
-            "default",
-            "tinynoskipx0111",
-            "tinynoskipx011",
-            "tinynoskipx01",
-            "tinynoskipx2",
-            "tinynoskipx3",
-        ],
+        choices=STATIC_MODEL_NAMES,
     )
     return parser
