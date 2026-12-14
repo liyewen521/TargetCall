@@ -1,0 +1,24 @@
+[[block]]
+stride = [3]
+
+[model]
+package = "bonito.ctc"
+type = "pure-mixer-int8"
+
+[labels]
+labels = ["N", "A", "C", "G", "T"]
+
+[input]
+features = 1
+
+[basecaller]
+chunksize = 3996
+overlap = 498
+batchsize = 32
+
+[mixer]
+depth = 12
+channels = 96
+channel_hidden = 96
+window = 32
+token_hidden = 32

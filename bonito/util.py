@@ -277,6 +277,14 @@ def load_model(dirname, device,modeltype=None, weights=None, half=None, chunksiz
     quantize = basecall_params["quantize"] = basecall_params.get("quantize") if quantize is None else quantize
     config["basecaller"] = basecall_params
 
+    if (modeltype or config['model'].get('type')) == 'pure-mixer-int8':
+        if device.type != 'cpu':
+            raise ValueError('This model uses CPU INT8 kernels. Select --device cpu.')
+        model = load_symbol(config, 'PureMLPMixerINT8')(config)
+        # Quantized layers need the packed parameters and checkpoint metadata intact.
+        model.load_state_dict(torch.load(weights, map_location=device))
+        return model.eval()
+
     if(modeltype=="tinynoskipx4"):
         model = load_symbol(config, 'ModelTinyNoSkipX4')(config) 
     elif(modeltype=="tinynoskipx1"):

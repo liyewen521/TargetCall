@@ -34,6 +34,11 @@ def compute_scores(model, batch):
     Compute scores for model.
     """
     with torch.no_grad():
+        if getattr(model, 'cpu_only', False):
+            # Packed INT8 linear layers have buffers but no floating-point parameters.
+            chunks = batch.to(device='cpu', dtype=torch.float32)
+            return permute(model(chunks), 'TNC', 'NTC')
+
         device = next(model.parameters()).device
         chunks = batch.to(torch.half).to(device)
         with torch.cuda.amp.autocast():

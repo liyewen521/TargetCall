@@ -8,13 +8,9 @@ from torch.nn import Module, ModuleList, Sequential, Conv1d, BatchNorm1d, Dropou
 from fast_ctc_decode import beam_search, viterbi_search
 
 
-class ModelTinyNoSkipX011(Module):
-    """
-    Model template for QuartzNet style architectures
-    https://arxiv.org/pdf/1910.10261.pdf
-    """
+class LightCallCTC(Module):
     def __init__(self, config):
-        super(ModelTinyNoSkipX011, self).__init__()
+        super().__init__()
         if 'qscore' not in config:
             self.qbias = 0.0
             self.qscale = 1.0
@@ -25,13 +21,6 @@ class ModelTinyNoSkipX011(Module):
         self.config = config
         self.stride = config['block'][0]['stride'][0]
         self.alphabet = config['labels']['labels']
-        self.features =48
-        self.encoder = Encoder(config)
-        self.decoder = Decoder(48, len(self.alphabet))
-
-    def forward(self, x):
-        encoded = self.encoder(x)
-        return self.decoder(encoded)
 
     def decode(self, x, beamsize=5, threshold=1e-3, qscores=False, return_path=False):
         x = x.cpu().numpy().astype(np.float32)
@@ -49,6 +38,19 @@ class ModelTinyNoSkipX011(Module):
         loss = ctc_loss(log_probs.log().to(torch.float32), targets, log_probs_lengths, lengths, reduction='mean')
         label_smoothing_loss = -((log_probs.log() * weights.to(log_probs.device)).mean())
         return {'loss': loss + label_smoothing_loss, 'ctc_loss': loss, 'label_smooth_loss': label_smoothing_loss}
+
+
+class ModelTinyNoSkipX011(LightCallCTC):
+    """LightCall encoder with time-channel separable convolutions."""
+
+    def __init__(self, config):
+        super().__init__(config)
+        self.features = 48
+        self.encoder = Encoder(config)
+        self.decoder = Decoder(self.features, len(self.alphabet))
+
+    def forward(self, x):
+        return self.decoder(self.encoder(x))
 
 
 class Encoder(Module):

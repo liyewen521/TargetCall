@@ -4,6 +4,7 @@ from .modeltinynoskipx4 import ModelTinyNoSkipX4
 from .modeltinynoskipx1 import ModelTinyNoSkipX1
 from .modeltinynoskipx0111 import ModelTinyNoSkipX0111
 from .modeltinynoskipx011 import ModelTinyNoSkipX011
+from .pure_mixer import PureMLPMixerINT8
 from .modeltinynoskipx01 import ModelTinyNoSkipX01
 from .modeltinynoskipx2 import ModelTinyNoSkipX2
 from .modeltinynoskipx3 import ModelTinyNoSkipX3
