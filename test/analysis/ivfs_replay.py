@@ -14,7 +14,7 @@ class Point(NamedTuple):
     load_w: float
 
 
-# documentation/IVFS_PowerTest.pdf pp. 1–2, TVDD1 0.756 V and 0.803 V.
+# docs/IVFS_PowerTest.pdf (on access_ivfs) pp. 1–2, TVDD1 0.756 V and 0.803 V.
 # The load reading already includes idle power.
 LOW = Point(512.5e6, 0.217, 0.699)
 HIGH = Point(587.5e6, 0.130, 0.992)
