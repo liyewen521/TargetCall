@@ -47,6 +47,7 @@ pure_mixer.py           Pure INT8 MLP-Mixer v2 for CPU inference
 util.py, bio.py, ...    basecalling support modules
 convert_legacy.py       converts original checkpoints to flattened weights
 checkpoints/            model weights
+docs/                   Geneva exhibition posters, report, slides and power test
 sample_data/            example reads and reference
 tools/minimap2          bundled aligner
 ```
@@ -230,6 +231,13 @@ chip test handoff, dependencies, artifact regeneration and TargetCall reference 
 The workflow runs independently of ACModelSight and requires no quantizer changes.
 End-to-end agreement with the unmodified quantizer and hardware is not verified.
 Boundary golden outputs and full integer-pipeline outputs are distinct artifacts.
+
+### Documentation and Geneva exhibition materials
+
+- [ACCESS-Seq-Geneva-Original-Layout.pdf](docs/geneva-exhibition/ACCESS-Seq-Geneva-Original-Layout.pdf) — Geneva exhibition poster layout (editable `.vectorcraft` source in `docs/geneva-exhibition/`)
+- [ACCESS-Seq-Technical-Report.pdf](docs/ACCESS-Seq-Technical-Report.pdf) — ACCESS-Seq technical report
+- [ACCESS-Seq-Jetson-Energy.pptx](docs/ACCESS-Seq-Jetson-Energy.pptx) — ACCESS-Seq vs. NVIDIA Jetson energy comparison slides
+- [IVFS_PowerTest.pdf](docs/IVFS_PowerTest.pdf) — IVFS core silicon power measurements
 
 # <a name="cite"></a>Citing TargetCall
 
