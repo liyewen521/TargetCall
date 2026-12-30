@@ -1,0 +1,526 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[sc]{mathpazo}
+\usepackage[scaled=0.92]{sourcesanspro}
+\usepackage[scaled=0.86]{zi4}
+\usepackage[margin=1.85cm,top=2.0cm,bottom=1.95cm,headheight=16pt]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{colortbl}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc,fit,backgrounds}
+
+\usepackage[
+  colorlinks=true,
+  linkcolor=hkustBlue,
+  citecolor=hkustBlue,
+  urlcolor=hkustBlue,
+  pdftitle={ACCESS-Seq: Energy-Adaptive AI Acceleration for Nanopore Genomic Analysis},
+  pdfsubject={Technical Report v2.0 — Algorithm-Hardware Co-Design, Measured Silicon Power, and Four-Chip System Architecture},
+  pdfkeywords={nanopore sequencing, pre-basecalling screening, Pure-INT8, systolic array alignment, multi-chip SRAM, AC-Transformer-IVFS, voltage and frequency scaling}
+]{hyperref}
+
+% HKUST ACCESS color palette (matched to Geneva Exhibition Poster)
+\definecolor{hkustNavy}{HTML}{13356D}
+\definecolor{hkustBlue}{HTML}{2D71C1}
+\definecolor{hkustSky}{HTML}{83B2D8}
+\definecolor{hkustTeal}{HTML}{087A79}
+\definecolor{hkustSlate}{HTML}{4F6282}
+\definecolor{hkustRule}{HTML}{B8DAED}
+\definecolor{hkustLightBlue}{HTML}{EBF4FC}
+\definecolor{hkustLightTeal}{HTML}{E5F6F4}
+\definecolor{hkustRowTint}{HTML}{F5F9FC}
+\definecolor{hkustMuted}{HTML}{8AA0B9}
+
+% Typography & section formatting
+\titleformat{\section}
+  {\sffamily\bfseries\fontsize{11.5}{13.5}\selectfont\color{hkustNavy}}
+  {\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{9pt}{3.5pt}
+
+\titleformat{\subsection}
+  {\sffamily\bfseries\fontsize{10}{12}\selectfont\color{hkustNavy}}
+  {\thesubsection}{0.55em}{}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+
+\captionsetup{
+  font={small,sf},
+  labelfont={bf,color=hkustNavy},
+  textfont={color=black!85},
+  skip=5pt
+}
+
+\setlength{\parskip}{3.0pt}
+\setlength{\parindent}{0pt}
+\setlist[itemize]{leftmargin=1.3em,itemsep=1.5pt,topsep=1.5pt,parsep=0pt}
+
+% Running headers and footers
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{hkustRule}\leaders\hrule height \headrulewidth\hfill}}
+\fancyhead[L]{\sffamily\footnotesize\bfseries\color{hkustNavy} ACCESS-Seq}
+\fancyhead[R]{\sffamily\footnotesize\color{hkustSlate} Technical Report v2.0 \textbar{} ACCESS, HKUST}
+\fancyfoot[R]{\sffamily\footnotesize\color{hkustSlate}\thepage}
+
+\fancypagestyle{firstpage}{
+  \fancyhf{}
+  \renewcommand{\headrulewidth}{0pt}
+  \fancyfoot[R]{\sffamily\footnotesize\color{hkustSlate}\thepage}
+}
+
+\begin{document}
+\thispagestyle{firstpage}
+
+% ===================== MASTHEAD =====================
+{\sffamily\bfseries\fontsize{8.5}{10}\selectfont\color{hkustBlue} TECHNICAL REPORT \hfill VERSION 2.0}\\[3pt]
+{\sffamily\bfseries\fontsize{20}{22}\selectfont\color{hkustNavy} ACCESS-Seq}\\[2pt]
+{\sffamily\bfseries\fontsize{13.5}{16}\selectfont\color{hkustNavy} Energy-Adaptive AI Acceleration for Nanopore Genomic Analysis}\\[4pt]
+{\sffamily\fontsize{9.5}{12}\selectfont\color{hkustSlate} ACCESS --- AI Chip Center for Emerging Smart Systems, The Hong Kong University of Science and Technology}\\[5pt]
+{\color{hkustRule}\hrule height 1.1pt}
+\vspace{7pt}
+
+% ===================== ABSTRACT =====================
+\begin{tikzpicture}
+  \node[
+    fill=hkustRowTint,
+    draw=hkustRule,
+    line width=0.6pt,
+    rounded corners=3pt,
+    inner sep=8pt,
+    text width=\dimexpr\textwidth-17.2pt\relax
+  ] {%
+    {\sffamily\bfseries\small\color{hkustNavy} Abstract}\\[2pt]
+    \small
+    ACCESS-Seq co-designs a hardware-aligned, two-dimensional progressive AI screener with a four-chip \texttt{AC-Transformer-IVFS} accelerator to dramatically reduce the energy required for portable, battery-powered nanopore DNA sequencing. By aligning a Pure-INT8 Shifted-Window Mixer to the fixed $64\times 64$ systolic MAC array, ACCESS-Seq raises array utilization from $41.8\%$ to $97.2\%$, accelerates screening inference by $2.59\times$, fits its full working footprint within $543\,\text{KB}$ of on-chip SRAM ($11.8\%$ of one chip), and supports zero-beam greedy decoding with $0.00\,\text{pp}$ accuracy loss under the chip's 8-segment softmax unit. On a 3,000-read zero-shot clinical Sepsis benchmark, the aligned screener retains $>96\%$ of target reads ($96.22\%$--$96.83\%$) while rejecting $>99.7\%$ of human background reads ($99.75\%$--$99.95\%$). At the system level, four \texttt{AC-Link}-connected chips pool $18\,\text{MB}$ of on-chip SRAM to eliminate external DRAM weight transfers: one chip runs continuously at low voltage for screening and wakes three companion chips on demand in microseconds via adaptive voltage--frequency scaling (\texttt{AC-IVFS}) and on-chip PVT sensing. Grounded in 13 measured silicon operating points ($0.602$--$1.220\,\text{V}$, $281.25$--$1112.5\,\text{MHz}$, $0.007$--$2.703\,\text{W}$) and conservative $CV^2f$ active power bounds, core energy per read at $1\%$ target prevalence drops from $410.4\,\text{mJ}$ (full decoding) to $28.1\,\text{mJ}$ ($14.6\times$ reduction) in active screening and $4.6\,\text{mJ}$ ($88.6\times$ reduction) with ultra-low retention sleep, while eliminating deadline misses at up to $50\,\text{reads/s}$. This report documents the technical methodology, verified benchmarks, silicon measurements, and board validation status backing the updated Geneva Inventions Exhibition poster~\cite{poster}.
+  };
+\end{tikzpicture}
+
+% ===================== SECTION 1 =====================
+\section{Introduction}
+
+Nanopore sequencers directly measure ionic current fluctuations as single-stranded DNA molecules pass through biological pores, enabling compact, field-deployable genomic analysis. Converting those raw current traces into nucleotide sequences (\emph{basecalling}) requires deep neural networks whose computational and memory footprints quickly exhaust portable battery budgets. In clinical diagnostics and environmental surveillance---such as detecting rare bacterial pathogens in human blood samples---more than $99\%$ of incoming reads originate from non-target host DNA. Decoding every read in full wastes the overwhelming majority of device energy on sequences that are immediately discarded.
+
+Prior pre-basecalling filters such as TargetCall~\cite{targetcall} established that a lightweight neural screener can discard background reads prior to full decoding. However, translating algorithmic filtering into real battery-life gains on custom edge silicon exposes three coupled hardware bottlenecks:
+\begin{enumerate}[leftmargin=1.5em,itemsep=1.5pt,topsep=2pt]
+  \item \textbf{Array under-utilization and quantization loss:} Off-the-shelf compact architectures have token and channel dimensions misaligned with fixed systolic arrays, leaving $>50\%$ of compute units idle and suffering sharp accuracy degradation under strict integer-only execution and hardware lookup-table nonlinearities.
+  \item \textbf{External DRAM weight traffic:} High-accuracy full basecallers exceed single-chip on-chip memory, forcing repeated off-chip DRAM weight fetches whose energy dominates arithmetic compute.
+  \item \textbf{Millisecond off-chip power switching:} Conventional board-level PMICs require milliseconds to change supply voltages, causing high-rate streaming reads to miss real-time ReadUntil deadlines or preventing the accelerator from entering deep low-power states between reads.
+\end{enumerate}
+
+ACCESS-Seq addresses all three bottlenecks jointly across algorithm, circuit, and multi-chip system layers.
+
+% ===================== SECTION 2 =====================
+\section{Co-Designed Algorithm and Four-Chip System Architecture}
+
+Figure~\ref{fig:arch} illustrates the end-to-end ACCESS-Seq pipeline spanning a four-chip \texttt{AC-Transformer-IVFS} system ($4\times 4.5\,\text{MB} = 18\,\text{MB}$ aggregated on-chip SRAM). Rather than running every chip uniformly, ACCESS-Seq executes an \emph{asymmetric wake-on-demand loop} coupled to microsecond on-chip power and clock management.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\sffamily,
+  boxblue/.style={draw=hkustBlue, fill=hkustLightBlue, rounded corners=3pt, line width=0.75pt, align=center, inner sep=4.5pt},
+  boxnavy/.style={draw=hkustNavy, fill=white, rounded corners=3pt, line width=0.85pt, align=center, inner sep=4.5pt},
+  boxteal/.style={draw=hkustTeal, fill=hkustLightTeal, rounded corners=3pt, line width=0.75pt, align=center, inner sep=4.5pt},
+  arrb/.style={-{Stealth[length=5pt,width=4pt]}, draw=hkustBlue, line width=0.9pt},
+  arrt/.style={-{Stealth[length=5pt,width=4pt]}, draw=hkustTeal, line width=0.9pt},
+  arrtdash/.style={-{Stealth[length=5pt,width=4pt]}, draw=hkustTeal, line width=0.85pt, densely dashed},
+  arrs/.style={-{Stealth[length=4.5pt,width=3.5pt]}, draw=hkustSlate, line width=0.75pt}
+]
+  % Outer frame
+  \draw[draw=hkustRule, rounded corners=4pt, fill=white, line width=0.7pt] (0,0) rectangle (16.4,5.55);
+
+  % Band labels
+  \node[anchor=west, font=\sffamily\bfseries\scriptsize, color=hkustBlue] at (0.3,5.22) {DATA PATH: FOUR-CHIP ASYMMETRIC PIPELINE};
+  \node[anchor=east, font=\sffamily\bfseries\scriptsize, color=hkustSlate] at (16.1,5.22) {18\,MB Aggregated On-Chip SRAM \textbullet{} Zero External DRAM Weight Fetches};
+
+  % Input signal node
+  \node[boxblue, minimum width=2.35cm, minimum height=1.35cm] (sig) at (1.55,4.15) {%
+    {\scriptsize\bfseries\color{hkustNavy} Nanopore Signal}\\[1pt]
+    {\tiny\color{hkustSlate} Streaming ionic}\\[-1pt]
+    {\tiny\color{hkustSlate} current chunks}
+  };
+
+  % Chip 0 node
+  \node[boxblue, minimum width=4.65cm, minimum height=1.35cm] (c0) at (6.05,4.15) {%
+    {\scriptsize\bfseries\color{hkustNavy} Chip 0: Always-On 2D AI Screener}\\[1pt]
+    {\tiny\color{hkustBlue} $64{\times}64$-Aligned Pure-INT8 Mixer ($543\,\text{KB}$ SRAM)}\\[-1pt]
+    {\tiny\color{hkustSlate} $0.655\,\text{V}$ ($356\,\text{MHz}$) \textbullet{} Zero-beam greedy CTC}
+  };
+
+  % Chips 1-3 stacked visual (aligned cleanly inside outer frame)
+  \draw[draw=hkustSky, fill=white, rounded corners=3pt, line width=0.6pt] (11.50,3.68) rectangle (16.05,4.96);
+  \draw[draw=hkustSky, fill=hkustLightBlue, rounded corners=3pt, line width=0.65pt] (11.37,3.58) rectangle (15.92,4.86);
+  \node[boxnavy, minimum width=4.55cm, minimum height=1.28cm] (c13) at (13.52,4.12) {%
+    {\scriptsize\bfseries\color{hkustNavy} Chips 1--3: On-Demand Full Basecalling}\\[1pt]
+    {\tiny\color{hkustBlue} High-accuracy decoder resident in SRAM}\\[-1pt]
+    {\tiny\color{hkustSlate} Burst $0.803$--$1.220\,\text{V}$ \textbullet{} Sleep $0.602\,\text{V}$ when idle}
+  };
+
+  % Arrows in top band
+  \draw[arrb] (sig.east) -- (c0.west);
+  \draw[arrb] (c0.east) -- node[above, font=\sffamily\bfseries\tiny, color=hkustBlue, yshift=1pt] {Rare match ($f_{\mathrm{decode}}\approx 1.2\%$)}
+                          node[below, font=\sffamily\bfseries\tiny, color=hkustNavy, yshift=-1pt] {\texttt{AC-Link} wake-up} (c13.west);
+
+  % Reject branch from Chip 0
+  \draw[arrs] ($(c0.south)+(1.25,0)$) -- ++(0,-0.62) node[right, font=\sffamily\scriptsize, color=hkustSlate, xshift=2pt, yshift=4pt] {$>99.7\%$ background skipped / ReadUntil eject};
+
+  % Divider
+  \draw[draw=hkustRule, dashed, line width=0.5pt] (0.3,2.52) -- (16.1,2.52);
+  \node[anchor=west, font=\sffamily\bfseries\scriptsize, color=hkustTeal] at (0.3,2.24) {CONTROL PLANE: \texttt{AC-IVFS} \& PVT};
+
+  % Control box 1 (shifted slightly right so vertical dashed drop enters cleanly without touching header)
+  \node[boxteal, minimum width=4.65cm, minimum height=1.22cm] (mon) at (4.55,1.18) {%
+    {\scriptsize\bfseries\color{hkustNavy} Workload \& Silicon Telemetry}\\[1pt]
+    {\tiny\color{hkustTeal} 2D early-exit stage + read queue depth}\\[-1pt]
+    {\tiny\color{hkustSlate} + hardened \texttt{DVFS Sensor} (PVT / aging)}
+  };
+
+  % Control box 2
+  \node[boxteal, minimum width=4.75cm, minimum height=1.22cm] (ctrl) at (11.15,1.18) {%
+    {\scriptsize\bfseries\color{hkustNavy} Microsecond \texttt{AC-IVFS} Controller}\\[1pt]
+    {\tiny\color{hkustTeal} Independent per-chip \texttt{TVDD1/TVDD2} rails}\\[-1pt]
+    {\tiny\color{hkustSlate} $10\,\mu\text{s}$ voltage/clock switch \textbullet{} per-chip V--f tables}
+  };
+
+  % Feedback arrows (straight vertical drop at x=5.55, well right of CONTROL PLANE text)
+  \draw[arrtdash] ($(c0.south)+(-0.50,0)$) -- ($(mon.north)+(1.00,0)$);
+  \draw[arrt] (mon.east) -- node[above, font=\sffamily\bfseries\tiny, color=hkustTeal] {Operating gear} (ctrl.west);
+  \draw[arrtdash] (ctrl.east) -| node[pos=0.72, right, font=\sffamily\bfseries\tiny, color=hkustTeal, align=left] {Wake / boost /\\sleep control} (c13.south);
+\end{tikzpicture}
+\caption{ACCESS-Seq four-chip asymmetric architecture. Chip~0 continuously screens streaming signal chunks in low-voltage Pure-INT8 mode ($543\,\text{KB}$ SRAM) and discards $>99.7\%$ of background reads, waking Chips~1--3 over \texttt{AC-Link} only for rare candidate matches. Workload telemetry and hardened PVT sensing drive microsecond per-chip \texttt{AC-IVFS} scaling across the $18\,\text{MB}$ on-chip SRAM pool.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Hardware-Aligned Pure-INT8 Two-Dimensional Progressive Screening}
+
+The baseline Pure-INT8 Shifted-Window Mixer used in earlier prototypes ($W{=}32$ token window, $C{=}96$ channels, $B{=}12$ blocks) exhibits severe dimension mismatch on the \texttt{AC-Transformer-RHB-Lite} $64\times 64$ systolic MAC array: token-mixing tiles occupy only $25\%$ of array rows and channel-mixing tiles only $56.2\%$, yielding $41.8\%$ overall utilization ($231{,}120$ cycles per $4{,}000$-sample chunk).
+
+We redesign the screener architecture directly around the $64\times 64$ array tile boundary while adding elastic depth and hardware-exact quantization:
+\begin{itemize}
+  \item \textbf{Exact $64\times 64$ tile alignment:} Setting $W{=}64$ and $C\in\{64,128\}$ (yielding primary model \texttt{aligned\_w64\_c64\_b16} and higher-capacity variant \texttt{aligned\_w64\_c128\_b8}) elevates array utilization to $97.2\%$ and $96.3\%$, respectively, cutting compute cycles per chunk by $2.59\times$ ($89{,}320$ cycles) and $1.72\times$ ($134{,}608$ cycles) (Table~\ref{tab:array}). At $0.655\,\text{V}$ ($356.25\,\text{MHz}$), \texttt{aligned\_w64\_c64\_b16} finishes a chunk in $0.251\,\text{ms}$---faster than the unaligned baseline running at a higher nominal rail of $0.803\,\text{V}$ ($0.393\,\text{ms}$).
+  \item \textbf{Two-dimensional progressive early exit:} Screening scales dynamically along two orthogonal axes: (i)~\emph{signal prefix length} ($1\,\text{s} \to 2\,\text{s} \to 4\,\text{s} \to 6\,\text{s}$ streaming checkpoints, stopping immediately upon a confident reference match or rejecting at the prefix limit), and (ii)~\emph{network depth} via lightweight multi-exit CTC heads attached at intermediate blocks ($B\in\{4,8,12,16\}$ for \texttt{b16}; $B\in\{4,8\}$ for \texttt{b8}), skipping deeper blocks on high-confidence chunks.
+  \item \textbf{Hardware-exact Pure-INT8 quantization \& zero-beam greedy decoding:} All linear layers fold BatchNorm algebraically and undergo $p_{99.9}$ power-of-two quantization-aware training (QAT) paired with a straight-through estimator of the chip's 8-segment piecewise-linear \texttt{SPU} softmax LUT. Packed INT8 checkpoints occupy $<500\,\text{KB}$ ($494\,\text{KB}$ for \texttt{b16}, $463\,\text{KB}$ for \texttt{b8}), exhibit $0.00\times 10^0$ max error against exact INT32 reference arithmetic, and incur $0.00\,\text{pp}$ accuracy drop under 8-segment \texttt{SPU} softmax. Combined with dev-calibrated CTC blank bias, greedy decoding (\texttt{beam=1}) matches beam search accuracy while removing host beam-search overhead.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Exact $64\times 64$ systolic-array mapping, on-chip SRAM footprint (fraction of one chip's $4.5\,\text{MB}$ SRAM), and single-chunk latency ($4{,}000$ samples / $1\,\text{s}$ at $4\,\text{kHz}$) across unaligned baseline and hardware-aligned Pure-INT8 Mixers.}
+\label{tab:array}
+\footnotesize
+\setlength{\tabcolsep}{4.0pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+\textbf{Architecture (Pure-INT8)} & \textbf{MACs} & \textbf{Cycles} & \textbf{Speedup} & \textbf{Util.} & \textbf{Params} & \textbf{SRAM} & \textbf{0.655\,V} & \textbf{0.803\,V} \\
+ & (M) & (/chunk) & (vs.\ Base) & (\%) & (K) & (\% 4.5\,MB) & (ms) & (ms) \\
+\midrule
+Baseline ($W{=}32, C{=}96, B{=}12$) & 395.91 & 231,120 & $1.00\times$ & 41.8\% & 249.7 & 14.0\% & 0.649 & 0.393 \\
+\rowcolor{hkustRowTint}
+\textbf{\texttt{aligned\_w64\_c64\_b16} (Full)} & \textbf{355.62} & \textbf{89,320} & \textbf{2.59$\times$} & \textbf{97.2\%} & \textbf{266.8} & \textbf{11.8\%} & \textbf{0.251} & \textbf{0.152} \\
+\texttt{aligned\_w64\_c64\_b16} (Exit-8) & 178.15 & 45,992 & $5.03\times$ & 94.6\% & 133.7 & 8.7\% & 0.129 & 0.078 \\
+\rowcolor{hkustRowTint}
+\textbf{\texttt{aligned\_w64\_c128\_b8} (Full)} & \textbf{530.89} & \textbf{134,608} & \textbf{1.72$\times$} & \textbf{96.3\%} & \textbf{331.9} & \textbf{18.7\%} & \textbf{0.378} & \textbf{0.229} \\
+\texttt{aligned\_w64\_c128\_b8} (Exit-4) & 266.13 & 69,968 & $3.30\times$ & 92.9\% & 166.5 & 15.1\% & 0.196 & 0.119 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Four-Chip \texorpdfstring{\texttt{AC-Transformer-IVFS}}{AC-Transformer-IVFS} SRAM-Resident System}
+
+Each \texttt{AC-Transformer-IVFS} chip integrates an \texttt{AC-Transformer-RHB-Lite} core ($64\times 64$ 3D MAC array and $4.5\,\text{MB}$ on-chip SRAM), a Special Processing Unit (\texttt{SPU} with \texttt{Token\_Pruner}, \texttt{Token\_Merger}, and 8-segment Softmax), an \texttt{AC-IVFS} voltage--frequency--sparsity controller, a hardened \texttt{DVFS Sensor} receiver IP for PVT/aging tracking, and an \texttt{AC-Link} multi-chip pipelined interconnect supporting dual-issue ISA instructions (\texttt{RTTLD/AP/NPU/SS/SAS}).
+
+Connecting four chips on a single board pools $18\,\text{MB}$ of on-chip SRAM---large enough to keep both the $<0.5\,\text{MB}$ screener and a high-accuracy multi-layer basecaller completely SRAM-resident without external DRAM weight fetches. Each chip has independent dual power rails (\texttt{TVDD1}/\texttt{TVDD2} via dedicated PMIC+DCDC stages) and an independent PVT-calibrated V--f lookup table. For a read stream with target prevalence $p$, target retention $r$, and background false-positive rate $b$, the fraction of reads requiring full decoding on Chips~1--3 is
+\begin{equation}
+  f_{\mathrm{decode}} = p\,r + (1 - p)\,b.
+  \label{eq:fdecode}
+\end{equation}
+At $p{=}1\%$, our measured clinical Sepsis full-read filtering metrics ($r{=}96.22\%$, $b{=}0.25\%$) yield $f_{\mathrm{decode}} = 1.21\%$, keeping Chips~1--3 asleep for nearly $99\%$ of incoming reads while Chip~0 screens continuously at low voltage.
+
+% ===================== SECTION 3 =====================
+\section{Algorithmic and Clinical Screening Evaluation}
+
+\subsection{Zero-Leakage Training and Zero-Shot Sepsis Protocol}
+
+All aligned Mixers are trained strictly on human HG002 reads with zero read- or file-level leakage: $39{,}640$ GRCh38-labeled training chunks from \texttt{human/\{41,44\}} and $969$ validation chunks from \texttt{human/47} (using \texttt{minimap2 -c} base-level alignment identity and filtering out mux-scan files). Training proceeds in two stages: (1)~pure alignment-free GRCh38 CTC loss plus final-to-early self-distillation across all exit heads, followed by (2)~exact BatchNorm folding, $p_{99.9}$ power-of-two activation calibration, hardware-exact QAT with 8-segment \texttt{SPU} softmax STE, and validation-set CTC blank-bias calibration.
+
+Evaluation covers two strictly disjoint test suites using bit-exact INT32 arithmetic and \texttt{SPU} 8-segment softmax:
+\begin{itemize}
+  \item \textbf{Held-out HG002 (384 reads, \texttt{human2/49}):} Odd-autosome target enrichment ($151$ target reads, $157$ background reads) verifying basecalling identity, greedy vs.\ beam-5 sensitivity, and exact quantization fidelity.
+  \item \textbf{Zero-shot clinical Sepsis vs.\ Human (3,000 reads):} $1{,}000$ bacterial Sepsis reads ($979$ ground-truth mappable targets) mixed with $2{,}000$ Human background reads ($2{,}021$ total background in prefix evaluation), tested completely out-of-domain with no bacterial fine-tuning, under both full-read greedy decoding and strict prefix-only streaming ($1\,\text{s}$--$6\,\text{s}$ chunks without lookahead normalization).
+\end{itemize}
+
+\subsection{Accuracy and Filtering Results}
+
+Table~\ref{tab:acc} summarizes all verified benchmark results. Key findings include:
+\begin{enumerate}[leftmargin=1.5em,itemsep=1.5pt,topsep=2pt]
+  \item \textbf{Higher retention and lower false positives at $2.59\times$ speedup:} On zero-shot clinical Sepsis (full read, greedy \texttt{beam=1}), \texttt{aligned\_w64\_c64\_b16} improves target retention by $+2.04\,\text{pp}$ over the unaligned Pure-INT8 baseline ($94.18\% \to 96.22\%$) while lowering background false positives from $0.40\%$ to $0.25\%$ ($99.75\%$ rejection; $0.00\%$ FP = $0/2{,}000$ at $\text{MAPQ}{\ge}5$) and running $2.59\times$ faster. \texttt{aligned\_w64\_c128\_b8} reaches $96.83\%$ retention ($99.75\%$ rejection) at $1.72\times$ speedup.
+  \item \textbf{Zero-beam greedy resilience:} Whereas the unaligned baseline loses $-5.21\,\text{pp}$ retention on 6\,s Sepsis prefixes when switching from \texttt{beam=5} ($88.56\%$) to greedy \texttt{beam=1} ($83.35\%$), our calibrated aligned models lose only $-0.41\,\text{pp}$ (\texttt{b16}: $85.60\%$) and $0.00\,\text{pp}$ (\texttt{b8}: $86.62\%$), enabling beam-free on-chip decoding.
+  \item \textbf{Elastic depth early exit:} Enabling adaptive exit (\texttt{thr=0.80}) on \texttt{aligned\_w64\_c64\_b16} reduces mean executed blocks to $11.74/16$ on Sepsis full reads ($95.71\%$ retention, $99.95\%$ rejection = $1/2{,}000$ FP) and $10.7/16$ on HG002 ($3.87\times$ effective array speedup, $0.00\%$ FP).
+  \item \textbf{Hardware-exact fidelity:} Across all models and exits, replacing float softmax with the chip's 8-segment \texttt{SPU} LUT changes held-out HG002 greedy identity by $0.00\,\text{pp}$ ($81.57\%$ / $82.13\%$), and packed INT8 weights match INT32 hardware reference outputs with $0.00\times 10^0$ discrepancy.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Zero-leakage held-out HG002 (384 reads) and zero-shot clinical Sepsis vs.\ Human (3,000 reads) evaluation under exact INT32 + 8-segment \texttt{SPU} softmax execution with greedy decoding (\texttt{beam=1}). \texttt{TINYX011} is shown as an FP32 CNN reference.}
+\label{tab:acc}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Model / Mode} & \textbf{HG002 ID} & \textbf{HG002} & \multicolumn{2}{c}{\textbf{Sepsis Full (\texttt{beam=1})}} & \multicolumn{2}{c}{\textbf{Sepsis 6\,s (\texttt{beam=1})}} \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+ & (\texttt{b5 / b1}) & Ret / FP (\%) & $\text{MQ}{\ge}0$ Ret / Rej & $\text{MQ}{\ge}5$ Ret / Rej & $\text{MQ}{\ge}0$ Ret / Rej & $\text{MQ}{\ge}5$ Rej \\
+\midrule
+\texttt{TINYX011} (FP32 ref.) & --- & --- & 98.98 / 99.50\% & 98.67 / 99.95\% & --- & --- \\
+Baseline Pure-INT8 ($B{=}12$) & 82.78 / 81.01\% & 92.05 / 3.82 & 94.18 / 99.60\% & 91.93 / 99.95\% & 83.35 / 99.70\% & 99.95\% \\
+\rowcolor{hkustRowTint}
+\textbf{\texttt{aligned\_w64\_c64\_b16} (Full)} & 82.29 / \textbf{81.57\%} & \textbf{94.70 / 2.55} & \textbf{96.22 / 99.75\%} & \textbf{94.59 / 100.0\%} & \textbf{85.60 / 99.70\%} & \textbf{99.95\%} \\
+\texttt{aligned\_w64\_c64\_b16} (2D \texttt{0.80}) & --- & 92.05 / \textbf{0.00} & 95.71 / \textbf{99.95\%} & 93.36 / \textbf{100.0\%} & 79.57 / 99.75\% & 99.95\% \\
+\rowcolor{hkustRowTint}
+\textbf{\texttt{aligned\_w64\_c128\_b8} (Full)} & \textbf{83.20 / 82.13\%} & \textbf{97.35} / 3.82 & \textbf{96.83 / 99.75\%} & \textbf{95.40 / 99.95\%} & \textbf{86.62 / 99.65\%} & \textbf{99.95\%} \\
+\texttt{aligned\_w64\_c128\_b8} (2D \texttt{0.80}) & --- & 96.69 / 1.27 & 96.63 / 99.80\% & 95.20 / 99.95\% & 86.01 / 99.65\% & 99.95\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ===================== SECTION 4 =====================
+\clearpage
+\section{Measured Silicon Power and System Energy Analysis}
+
+\subsection{Measured \texorpdfstring{\texttt{AC-Transformer-IVFS}}{AC-Transformer-IVFS} Silicon V--f Characterization}
+
+Core power measurements were collected directly on the fabricated \texttt{AC-Transformer-IVFS} silicon across 13 voltage--frequency operating points (\texttt{TVDD1} from $0.602\,\text{V}$ to $1.220\,\text{V}$, core clock from $281.25\,\text{MHz}$ to $1112.50\,\text{MHz}$) using a $5\,\text{m}\Omega$ current sense resistor~\cite{powertest}. Table~\ref{tab:silicon} and Figure~\ref{fig:power}(a) report both static and active dynamic load core power across the entire measured range, spanning nearly $400\times$ in dynamic power ($0.007\,\text{W}$ to $2.703\,\text{W}$).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+  % ---- PANEL (a): Measured 13-point V-f Silicon Power ----
+  \begin{axis}[
+    name=ax1,
+    width=7.85cm, height=5.15cm,
+    title={\sffamily\bfseries\footnotesize\color{hkustNavy} (a) Measured Silicon Core Power (13 V--f Points)},
+    title style={yshift=-2pt},
+    xlabel={\sffamily\scriptsize Core Supply \texttt{TVDD1} (V) / Clock (MHz)},
+    ylabel={\sffamily\scriptsize Core Power (W)},
+    xmin=0.57, xmax=1.25,
+    ymin=0.0, ymax=3.05,
+    xtick={0.602,0.803,1.005,1.220},
+    xticklabels={\shortstack{0.60\,V\\[-1pt]\tiny 281},\shortstack{0.80\,V\\[-1pt]\tiny 588},\shortstack{1.01\,V\\[-1pt]\tiny 863},\shortstack{1.22\,V\\[-1pt]\tiny 1113}},
+    ytick={0,0.5,1.0,1.5,2.0,2.5,3.0},
+    tick label style={font=\sffamily\scriptsize, color=hkustSlate},
+    ymajorgrids=true,
+    grid style={color=hkustRule!60, line width=0.4pt},
+    axis lines=left,
+    axis line style={color=hkustNavy, line width=0.6pt},
+    legend pos=north west,
+    legend style={font=\sffamily\tiny, draw=hkustRule, fill=white, fill opacity=0.92, inner sep=2pt, cells={anchor=west}}
+  ]
+    % Shaded regimes
+    \fill[hkustLightTeal, opacity=0.75] (axis cs:0.58,0) rectangle (axis cs:0.68,3.0);
+    \fill[hkustLightBlue, opacity=0.65] (axis cs:0.78,0) rectangle (axis cs:1.24,3.0);
+
+    % Dynamic load curve
+    \addplot[color=hkustBlue, line width=1.2pt, mark=*, mark size=1.6pt, mark options={fill=hkustBlue, draw=white, line width=0.3pt}] coordinates {
+      (0.602,0.007) (0.655,0.104) (0.703,0.313) (0.756,0.699) (0.803,0.992)
+      (0.857,1.194) (0.904,1.385) (0.955,1.572) (1.005,1.773) (1.056,1.982)
+      (1.108,2.205) (1.161,2.448) (1.220,2.703)
+    };
+    \addlegendentry{Dynamic Load (W)}
+
+    % Static power curve
+    \addplot[color=hkustSlate, line width=0.95pt, densely dashed, mark=square*, mark size=1.3pt, mark options={fill=hkustSlate, draw=white, line width=0.2pt}] coordinates {
+      (0.602,0.002) (0.655,0.049) (0.703,0.242) (0.756,0.217) (0.803,0.130)
+      (0.857,0.160) (0.904,0.201) (0.955,0.255) (1.005,0.323) (1.056,0.421)
+      (1.108,0.597) (1.161,1.035) (1.220,2.176)
+    };
+    \addlegendentry{Static Power (W)}
+
+    % Highlighted operating points
+    \addplot[only marks, mark=*, mark size=2.3pt, mark options={fill=hkustTeal, draw=white, line width=0.4pt}] coordinates {(0.602,0.007) (0.655,0.104)};
+    \addplot[only marks, mark=*, mark size=2.3pt, mark options={fill=hkustNavy, draw=white, line width=0.4pt}] coordinates {(0.803,0.992) (1.220,2.703)};
+
+    % Annotations
+    \node[font=\sffamily\bfseries\tiny, color=hkustTeal, align=left] at (axis cs:0.69,1.76) {Sleep / Screen\\[-1pt]0.007--0.104\,W};
+    \draw[hkustTeal, densely dotted, line width=0.6pt] (axis cs:0.655,1.48) -- (axis cs:0.655,0.16);
+    \node[font=\sffamily\bfseries\tiny, color=hkustNavy, anchor=east] at (axis cs:1.195,2.78) {Peak 2.70\,W};
+    \node[font=\sffamily\bfseries\tiny, color=hkustBlue, align=left] at (axis cs:0.99,0.78) {Nominal Decode\\[-1pt]0.99\,W @ 0.80\,V};
+    \draw[hkustBlue, densely dotted, line width=0.6pt] (axis cs:0.82,0.98) -- (axis cs:0.89,0.84);
+  \end{axis}
+
+  % ---- PANEL (b): Core Energy per Read Breakdown (1% Target) ----
+  \begin{axis}[
+    at={($(ax1.east)+(1.35cm,0)$)}, anchor=west,
+    width=7.55cm, height=5.15cm,
+    title={\sffamily\bfseries\footnotesize\color{hkustNavy} (b) Modeled Core Energy / Read (1\% Target, CV\textsuperscript{2}f)},
+    title style={yshift=-2pt},
+    xbar stacked,
+    bar width=9.5pt,
+    xlabel={\sffamily\scriptsize Core Energy per Read (mJ, linear scale)},
+    xmin=0, xmax=565,
+    ymin=0.4, ymax=5.6,
+    ytick={1,2,3,4,5},
+    yticklabels={%
+      \textbf{\color{hkustTeal}+ 0.602\,V Sleep},
+      \textbf{\color{hkustBlue}6\,s + 0.655\,V},
+      Full + 0.655\,V,
+      2-Gear Base,
+      Full Decode%
+    },
+    xtick={0,100,200,300,400},
+    tick label style={font=\sffamily\scriptsize, color=hkustSlate},
+    xmajorgrids=true,
+    grid style={color=hkustRule!60, line width=0.4pt},
+    axis lines=left,
+    axis line style={color=hkustNavy, line width=0.6pt},
+    legend pos=south east,
+    legend style={font=\sffamily\tiny, draw=hkustRule, fill=white, fill opacity=0.92, inner sep=2pt, cells={anchor=west}}
+  ]
+    % Active energy (mJ)
+    \addplot[fill=hkustBlue, draw=none] coordinates {
+      (3.64,1) (3.63,2) (10.07,3) (30.51,4) (410.39,5)
+    };
+    \addlegendentry{Active Compute (mJ)}
+
+    % Idle / leakage energy (mJ)
+    \addplot[fill=hkustSky!65, draw=none] coordinates {
+      (1.00,1) (24.42,2) (23.61,3) (59.47,4) (0.0,5)
+    };
+    \addlegendentry{Idle / Static (mJ)}
+
+    % Direct value + speedup labels
+    \node[anchor=west, font=\sffamily\bfseries\scriptsize, color=hkustNavy] at (axis cs:418,5) {410.4 (1$\times$)};
+    \node[anchor=west, font=\sffamily\bfseries\scriptsize, color=hkustSlate] at (axis cs:98,4) {90.0 (4.6$\times$)};
+    \node[anchor=west, font=\sffamily\bfseries\scriptsize, color=hkustNavy] at (axis cs:42,3) {33.7 (12.2$\times$)};
+    \node[anchor=west, font=\sffamily\bfseries\scriptsize, color=hkustBlue] at (axis cs:36,2) {28.1 \textbf{(14.6$\times$)}};
+    \node[anchor=west, font=\sffamily\bfseries\scriptsize, color=hkustTeal] at (axis cs:14,1) {4.6 \textbf{(88.6$\times$)}};
+  \end{axis}
+\end{tikzpicture}
+\caption{(a)~All 13 measured \texttt{AC-Transformer-IVFS} silicon V--f power points~\cite{powertest}, showing dynamic load and static power across sleep/screening ($0.602$--$0.655\,\text{V}$) and nominal/burst decoding ($0.803$--$1.220\,\text{V}$). (b)~Modeled core energy per read at $1\%$ target prevalence ($2\,\text{reads/s}$) with explicit active vs.\ idle breakdown using conservative $CV^2f$ active power bounds at $0.655\,\text{V}$ and real 3,000-read Sepsis screening metrics.}
+\label{fig:power}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Measured \texttt{AC-Transformer-IVFS} silicon core power across all 13 V--f operating points ($5\,\text{m}\Omega$ sense resistor)~\cite{powertest}.}
+\label{tab:silicon}
+\small
+\setlength{\tabcolsep}{4.8pt}
+\begin{tabular}{@{}cccccl@{\hspace{12pt}}cccccl@{}}
+\toprule
+\textbf{TVDD1} & \textbf{Freq} & \textbf{Static} & \textbf{Load} & \textbf{Regime} & & \textbf{TVDD1} & \textbf{Freq} & \textbf{Static} & \textbf{Load} & \textbf{Regime} \\
+(V) & (MHz) & (W) & (W) & & & (V) & (MHz) & (W) & (W) & \\
+\midrule
+\rowcolor{hkustLightTeal}
+\textbf{0.602} & \textbf{281.25} & \textbf{0.002} & \textbf{0.007} & Retention sleep & & 0.904 & 737.50 & 0.201 & 1.385 & Mid burst \\
+\rowcolor{hkustLightTeal}
+\textbf{0.655} & \textbf{356.25} & \textbf{0.049} & \textbf{0.104} & Low-V screening & & 0.955 & 800.00 & 0.255 & 1.572 & Mid burst \\
+0.703 & 437.50 & 0.242 & 0.313 & Guardband step & & 1.005 & 862.50 & 0.323 & 1.773 & High burst \\
+0.756 & 512.50 & 0.217 & 0.699 & Legacy base low & & 1.056 & 925.00 & 0.421 & 1.982 & High burst \\
+\rowcolor{hkustRowTint}
+\textbf{0.803} & \textbf{587.50} & \textbf{0.130} & \textbf{0.992} & Nominal decode & & 1.108 & 987.50 & 0.597 & 2.205 & High burst \\
+0.857 & 662.50 & 0.160 & 1.194 & Mid burst & & 1.161 & 1037.50 & 1.035 & 2.448 & Peak burst \\
+ & & & & & & \textbf{1.220} & \textbf{1112.50} & \textbf{2.176} & \textbf{2.703} & \textbf{Peak (1.11\,GHz)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Conservative \texorpdfstring{$CV^2f$}{CV2f} Energy Model and Real-Time Stress Replay}
+
+To link our real 3,000-read Sepsis metrics and 13 measured silicon power points without optimistic bias, our replay model applies two explicit safeguards:
+\begin{itemize}
+  \item \textbf{Conservative $CV^2f$ active power bound:} Although silicon measured only $0.104\,\text{W}$ under load at $0.655\,\text{V}$ ($356.25\,\text{MHz}$), we conservatively scale active screening power from the nominal $0.803\,\text{V}$ point via $P_{\mathrm{cons}} = 0.992\cdot (0.655/0.803)^2\cdot (356.25/587.5) = 0.397\,\text{W}$ (nearly $3.8\times$ higher than the raw $0.104\,\text{W}$ reading) to guard against workload-dependent switching-activity variations.
+  \item \textbf{Explicit separation of active vs.\ idle energy:} As shown in Figure~\ref{fig:power}(b) and Table~\ref{tab:ivfs}, once our aligned $2.59\times$ screener and $0.655\,\text{V}$ active gear shrink active compute to just $3.63\,\text{mJ/read}$, static idle power ($24.42\,\text{mJ/read}$ at $0.655\,\text{V}$) dominates $87\%$ of remaining energy. Dropping idle periods to the measured $0.602\,\text{V}$ retention state ($0.002\,\text{W}$ static) via microsecond on-chip \texttt{AC-IVFS} cuts idle energy to $1.00\,\text{mJ/read}$, achieving $4.63\,\text{mJ/read}$ ($88.6\times$ reduction vs.\ full decoding at $1\%$ target prevalence, and $2.60\,\text{mJ/read}$ / $157.6\times$ at $0.1\%$ prevalence).
+\end{itemize}
+
+Table~\ref{tab:ivfs} (bottom) further compares per-read ReadUntil streaming under $10\,\mu\text{s}$ on-chip \texttt{AC-IVFS} switching versus a conventional $5\,\text{ms}$ off-chip PMIC across arrival rates from $2$ to $50\,\text{reads/s}$. At $2$--$30\,\text{reads/s}$, on-chip IVFS achieves $2.92\times$--$3.49\times$ lower core energy and $3.3\times$ lower peak latency ($8.68\,\text{ms}$ vs.\ $28.64\,\text{ms}$). Under heavy concurrency ($50\,\text{reads/s}$), $5\,\text{ms}$ PMIC switching triggers queue instability ($384$ late reads, $1{,}391\,\text{ms}$ tail latency, $41.16\,\text{mJ/read}$), whereas $10\,\mu\text{s}$ \texttt{AC-IVFS} sustains \textbf{zero late reads}, $8.68\,\text{ms}$ max latency, and $3.14\,\text{mJ/read}$ ($13.1\times$ lower energy).
+
+\begin{table}[t]
+\centering
+\caption{Top: Modeled core energy per read at $2\,\text{reads/s}$ using real 3,000-read Sepsis screening metrics, measured silicon power points, and conservative $CV^2f$ active power at $0.655\,\text{V}$ (baseline full decode at $0.803\,\text{V} = 410.39\,\text{mJ/read}$). Bottom: Per-read ReadUntil streaming stress test ($1\%$ target, $0.602\,\text{V}$ sleep) comparing $10\,\mu\text{s}$ on-chip \texttt{AC-IVFS} against $5\,\text{ms}$ off-chip PMIC DVFS.}
+\label{tab:ivfs}
+\footnotesize
+\setlength{\tabcolsep}{4.0pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\multicolumn{7}{@{}l}{\sffamily\bfseries\color{hkustNavy} A. Core Energy per Read Breakdown (\texttt{aligned\_w64\_c64\_b16}, greedy \texttt{beam=1})} \\
+\midrule
+\textbf{Policy} & \textbf{Admit $f_{\mathrm{dec}}$} & \multicolumn{3}{c}{\textbf{1.0\% Target Prevalence (mJ / read)}} & \textbf{vs.\ Full} & \textbf{0.1\% Prev.} \\
+\cmidrule(lr){3-5}
+ & (at 1\% prev.) & Active & Idle & \textbf{Total} & (at 1\%) & Total (vs.\ Full) \\
+\midrule
+Full Basecalling ($0.803\,\text{V}$, no filter) & 100.0\% & 410.39 & 0.00 & 410.39 & $1.0\times$ & 410.39 ($1.0\times$) \\
+2-Gear Baseline ($0.756/0.803\,\text{V}$) & 4.12\% & 30.51 & 59.47 & 89.99 & $4.6\times$ & 87.75 ($4.7\times$) \\
+Aligned Full-Read + $0.655\,\text{V}$ [$CV^2f$] & 1.21\% & 10.07 & 23.61 & 33.68 & $12.2\times$ & 31.71 ($12.9\times$) \\
+\rowcolor{hkustRowTint}
+\textbf{Aligned 6\,s Prefix + $0.655\,\text{V}$ [$CV^2f$]} & \textbf{1.15\%} & \textbf{3.63} & \textbf{24.42} & \textbf{28.06} & \textbf{14.6$\times$} & \textbf{26.30 (15.6$\times$)} \\
+\rowcolor{hkustLightTeal}
+\textbf{+ $0.602\,\text{V}$ Retention Sleep} & \textbf{1.15\%} & \textbf{3.64} & \textbf{1.00} & \textbf{4.63} & \textbf{88.6$\times$} & \textbf{2.60 (157.6$\times$)} \\
+\midrule
+\multicolumn{7}{@{}l}{\sffamily\bfseries\color{hkustNavy} B. Real-Time ReadUntil Stress Test: On-Chip $10\,\mu\text{s}$ \texttt{AC-IVFS} vs.\ Off-Chip $5\,\text{ms}$ PMIC ($1\%$ target)} \\
+\midrule
+\textbf{Arrival Rate} & \multicolumn{2}{c}{\textbf{$10\,\mu\text{s}$ On-Chip \texttt{AC-IVFS}}} & \multicolumn{2}{c}{\textbf{$5\,\text{ms}$ Off-Chip PMIC}} & \textbf{IVFS Energy} & \textbf{Tail Latency} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+ & Late Reads & Energy (mJ) & Late Reads & Energy (mJ) & \textbf{Gain} & IVFS / PMIC (ms) \\
+\midrule
+2 reads/s  & 0 & 4.10 & 0 & 11.98 & $2.92\times$ & 8.68 / 28.64 \\
+10 reads/s & 0 & 3.30 & 0 & 11.18 & $3.39\times$ & 8.68 / 28.64 \\
+30 reads/s & 0 & 3.17 & 0 & 11.05 & $3.49\times$ & 8.68 / 28.64 \\
+\rowcolor{hkustLightTeal}
+\textbf{50 reads/s} & \textbf{0} & \textbf{3.14} & \textbf{384} & \textbf{41.16} & \textbf{13.09$\times$} & \textbf{8.68 / 1,390.97} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ===================== SECTION 5 =====================
+\newpage
+\section{Hardware Validation Status and Next Steps}
+
+To maintain clear boundaries between completed physical measurements and ongoing integration work, key hardware milestones are summarized below:
+\begin{itemize}
+  \item \textbf{Completed silicon and board milestones:} (1)~Single-chip \texttt{AC-Transformer-IVFS} silicon V--f characterization across all 13 operating points ($0.602$--$1.220\,\text{V}$, $281$--$1113\,\text{MHz}$, Table~\ref{tab:silicon}). (2)~Four-chip demonstration board bring-up integrating an FPGA host, four \texttt{AC-Transformer-IVFS} chips ($18\,\text{MB}$ total on-chip SRAM), independent dual-rail PMIC+DCDC power supplies per chip, $5.0\,\text{kS/s}$ ADC voltage/current telemetry, and a live four-chip monitoring GUI; four-chip RTL simulation and four-chip on-board functional execution have passed for \texttt{TINYX3}. (3)~Bit-exact packed INT8 model export ($<500\,\text{KB}$), INT32 parity verification ($0.00\times 10^0$ error), and \texttt{RHB-Lite} ONNX generation for both aligned Mixer variants.
+  \item \textbf{Ongoing end-to-end board validation:} Deploying \texttt{aligned\_w64\_c64\_b16} on Chip~0 alongside full multi-chip basecalling on Chips~1--3 under sustained nanopore trace replay, capturing synchronized $5.0\,\text{kS/s}$ board-level ADC power across all core, \texttt{AC-Link}, and peripheral rails to close the full system-level power loop.
+\end{itemize}
+
+% ===================== SECTION 6 =====================
+\section{Conclusion}
+
+ACCESS-Seq demonstrates that jointly aligning neural screening architecture, integer-exact quantization, multi-chip on-chip SRAM residency, and microsecond voltage--frequency scaling unlocks order-of-magnitude efficiency gains for portable nanopore genomic analysis. The $64\times 64$-aligned Pure-INT8 2D screener accelerates screening by $2.59\times$, fits in $543\,\text{KB}$ of SRAM, eliminates beam search, and retains $>96\%$ of clinical Sepsis targets while discarding $>99.7\%$ of human background reads. Paired with a four-chip \texttt{AC-Transformer-IVFS} system ($18\,\text{MB}$ on-chip SRAM) and grounded in 13 measured silicon operating points, conservative modeling projects $14.6\times$--$88.6\times$ lower core energy per read at $1\%$ target prevalence while maintaining zero deadline violations at $50\,\text{reads/s}$.
+
+% ===================== REFERENCES =====================
+\begin{thebibliography}{9}
+\footnotesize
+\setlength{\itemsep}{2pt}
+\bibitem{poster}
+ACCESS, The Hong Kong University of Science and Technology.
+\emph{ACCESS-Seq: Energy-Adaptive AI Acceleration for Nanopore Genomic Analysis}.
+Geneva Inventions Exhibition Poster (v3), \nolinkurl{docs/geneva-exhibition/ACCESS-Seq-Geneva-Original-Layout.pdf}, 2026.
+
+\bibitem{targetcall}
+M.\,B.\ Cavlak, G.\ Singh, M.\ Alser, C.\ Firtina, J.\ Lindegger, M.\ Sadrosadati, N.\,M.\ Ghiasi, C.\ Alkan, and O.\ Mutlu.
+TargetCall: Eliminating the Wasted Computation in Basecalling via Pre-Basecalling Filtering.
+\emph{Frontiers in Genetics}, 15:1429306, 2024. \nolinkurl{doi:10.3389/fgene.2024.1429306}.
+
+\bibitem{powertest}
+ACCESS, The Hong Kong University of Science and Technology.
+\emph{\texttt{AC-Transformer-IVFS} Silicon V--f Core Power Characterization Report} (13 operating points, $0.602$--$1.220\,\text{V}$, $5\,\text{m}\Omega$ sense resistor).
+\nolinkurl{docs/IVFS_PowerTest.pdf}, 2026.
+
+\bibitem{algdraft}
+ACCESS-Seq Co-Design Repository (\texttt{alg-draft}, commit \texttt{700ddf7}).
+\emph{64$\times$64-Aligned Multi-Exit Pure-INT8 Mixers, Zero-Leakage HG002/Sepsis Evaluation, and Multi-Gear Silicon IVFS Replay Suite}.
+\nolinkurl{experiments/mixer_codesign/}, 2026.
+\end{thebibliography}
+
+\end{document}
