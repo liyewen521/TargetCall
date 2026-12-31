@@ -1,0 +1,605 @@
+\PassOptionsToPackage{dvipsnames}{xcolor}
+%% MICRO 2027 submission format: ACM acmart (sigconf), adapted from ABMM template.
+\documentclass[sigconf, screen, review, balance=false]{acmart}
+
+%% Submission helpers: page numbers + anonymous banner
+\settopmatter{printfolios=true}
+\setcopyright{none}
+\acmConference[MICRO '27]{60th IEEE/ACM International Symposium on Microarchitecture}{October 2027}{TBD}
+\acmYear{2027}
+\acmISBN{978-x-xxxx-xxxx-x/YY/MM}
+\acmDOI{XXXXXXX.XXXXXXX}
+\settopmatter{printacmref=false}
+
+%%%%%%%%%%%---SETME-----%%%%%%%%%%%%%
+\newcommand{\microsubmissionnumber}{XXX}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\usepackage{graphicx}
+\setlength{\emergencystretch}{1.5em}
+\setlength{\headheight}{14pt}
+\raggedbottom
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xspace}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usepackage{enumitem}
+
+\input{takeaway_box}
+
+\newcommand{\name}{ACCESS-Seq\xspace}
+\newcommand{\chip}{AC-Transformer-IVFS\xspace}
+\newcommand{\core}{RHB-Lite\xspace}
+\newcommand{\link}{AC-Link\xspace}
+\newcommand{\ivfs}{AC-IVFS\xspace}
+\newcommand{\x}{$\times$\xspace}
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+\newcommand{\figbox}[2]{\fbox{\parbox[c][#1][c]{0.95\columnwidth}{\centering\small\textcolor{gray}{#2}}}}
+\newcommand{\figboxwide}[2]{\fbox{\parbox[c][#1][c]{0.97\textwidth}{\centering\small\textcolor{gray}{#2}}}}
+
+\begin{document}
+
+\title[\name: Energy-Adaptive Four-Chip Nanopore Accelerator]{\name: Co-Designing a Hardware-Aligned Integer Screener and Energy-Adaptive Four-Chip Accelerator for Real-Time Nanopore Sequencing}
+
+%% Double-blind author banner
+\author{MICRO 2027 Submission
+  \textbf{\#\microsubmissionnumber} -- Confidential Draft -- Do NOT Distribute!!}
+\renewcommand{\shortauthors}{MICRO 2027 Submission \#\microsubmissionnumber}
+
+\begin{abstract}
+Portable nanopore sequencers enable point-of-care genomic analysis, yet in targeted clinical surveillance fewer than 1\% of incoming DNA reads originate from the pathogen of interest.
+Running full neural basecalling on every read wastes over 98\% of compute and battery energy on non-target host DNA.
+Although prior software pre-basecalling filters reduce host workload, translating algorithmic filtering into real edge-silicon energy savings is blocked by three hardware walls: compact neural filters under-utilize fixed systolic arrays and degrade under integer quantization, full basecallers spill weights into energy-intensive external DRAM, and off-chip power-management ICs (PMICs) take milliseconds to switch operating points, leaving idle static power dominant and causing real-time ReadUntil deadline misses.
+
+Our goal in this work is to convert selective nanopore screening into order-of-magnitude silicon energy savings under zero external DRAM weight traffic and strict real-time deadlines.
+Our key idea is to co-design a systolic-array-aligned, two-dimensional progressive integer screener with an asymmetric, SRAM-resident four-chip accelerator whose microsecond on-chip voltage--frequency scaling adapts each chip between retention sleep, low-voltage screening, and burst full decoding.
+We introduce three cooperating mechanisms: (i)~\textbf{hardware-aligned Pure-INT8 2D screening} that saturates the 64\x64 systolic array at 97.2\% utilization, accelerates screening by 2.59\x, fits in 543\,KB of on-chip SRAM, and enables beam-free greedy decoding with zero loss under the chip's 8-segment softmax unit; (ii)~an \textbf{asymmetric four-chip SRAM-resident pipeline} that pools 18\,MB of on-chip SRAM over a pipelined inter-chip fabric (\link) so one low-voltage chip screens continuously and wakes three companion chips only for rare matches; and (iii)~\textbf{microsecond on-chip \ivfs and PVT sensing} that switches independent per-chip rails in 10\,$\mu$s across 13 silicon operating points.
+On a zero-shot 3,000-read clinical Sepsis benchmark, \name retains over 96\% of target reads while rejecting over 99.7\% of human background reads.
+Grounded in 13 measured silicon V--f power points (0.007--2.703\,W) and conservative $CV^2f$ active power bounds, \name cuts core energy per read at 1\% target prevalence by 14.6\x in active screening and 88.6\x with ultra-low retention sleep, while eliminating deadline misses at 50\,reads/s (13.1\x lower energy than 5\,ms PMIC DVFS).
+\todo{Insert final end-to-end 4-chip board wall-power and Jetson/GPU iso-throughput comparison once live board capture completes.}
+\end{abstract}
+
+\keywords{Nanopore sequencing, Algorithm--hardware co-design, Systolic array, Pure-INT8 quantization, Multi-chip SRAM, On-chip IVFS}
+
+\maketitle
+
+%======================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Portable nanopore sequencers measure ionic current shifts as single-stranded DNA traverses nanometer-scale protein pores, bringing rapid genomic diagnostics directly to clinics and field sites~\cite{wang2021nanopore,shafin2020nanopore}.
+Converting raw electrical squiggles into nucleotide sequences (\emph{basecalling}) requires deep neural networks~\cite{ont_bonito} whose compute and memory demands rapidly drain battery-powered edge devices.
+In high-impact targeted applications such as bloodstream Sepsis pathogen detection or viral surveillance, target reads often represent less than 1\% of the sample, while over 99\% belong to non-target host DNA.
+Fully basecalling every read spends nearly the entire device energy budget on sequences that are immediately discarded.
+
+Real-time adaptive sampling (\emph{ReadUntil})~\cite{payne2021readfish,kovaka2021uncalled} and pre-basecalling neural filters such as TargetCall~\cite{cavlak2024targetcall} mitigate this waste by inspecting early signal prefixes and rejecting off-target reads before full basecalling.
+However, deploying existing pre-basecalling filters onto custom edge silicon exposes three fundamental hardware bottlenecks that prevent algorithmic filtering from yielding proportional battery-life gains:
+
+\begin{itemize}[leftmargin=1.2em,itemsep=2pt,topsep=2pt]
+\item \textbf{Compute--memory mismatch.}
+Compact neural filters designed independently of the accelerator have token and channel dimensions misaligned with fixed systolic arrays, leaving over half of multiply-accumulate (MAC) units idle, degrading sharply under strict integer quantization and lookup-table nonlinearities, and relying on host beam search.
+Simultaneously, high-accuracy full basecallers exceed single-chip SRAM capacity, forcing external DRAM weight transfers whose energy dwarfs on-chip arithmetic.
+
+\item \textbf{Idle-power dominance.}
+As filtering accelerates screening and shrinks the fraction of reads requiring full decoding toward 1\%, active compute drops to a few millijoules per read.
+Static leakage at the active screening voltage then accounts for up to 87\% of total core energy, capping efficiency unless idle intervals transition rapidly into an ultra-low retention state.
+
+\item \textbf{Millisecond off-chip power-switching wall.}
+Board-level power-management ICs (PMICs) require several milliseconds to ramp supply voltages.
+Under realistic multi-pore streaming rates, millisecond switching stalls block per-read sleep/wake adaptation and trigger severe ReadUntil queue backlogs and missed ejection deadlines.
+\end{itemize}
+
+\textbf{Our goal in this work} is to translate algorithmic nanopore read screening into end-to-end silicon energy savings while meeting strict real-time ReadUntil deadlines under zero external DRAM weight traffic.
+\textbf{Our key idea} is to co-design a systolic-array-aligned, two-dimensional progressive integer screener with an asymmetric, SRAM-resident four-chip accelerator whose microsecond on-chip voltage--frequency scaling adapts each chip between ultra-low retention sleep, low-voltage screening, and high-speed burst decoding.
+
+To realize this idea, we present \name, built on a four-chip \chip accelerator system.
+\name comprises three orthogonal mechanisms mapped 1-to-1 to the three hardware challenges identified in Section~\ref{sec:bg}:
+
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt,topsep=2pt]
+\item \textbf{Hardware-aligned Pure-INT8 2D screening (Section~\ref{sec:alg}, addressing Challenge~1).}
+We align a Shifted-Window Mixer directly to the 64\x64 systolic array, lifting array utilization from 41.8\% to 97.2\% and accelerating screening by 2.59\x while fitting within 543\,KB of on-chip SRAM.
+Elastic exit heads enable two-dimensional early stopping across signal prefix length and network depth.
+Hardware-exact quantization-aware training (QAT) with an 8-segment softmax straight-through estimator and blank-bias calibration achieves zero accuracy loss on fixed integer hardware and eliminates beam search.
+
+\item \textbf{Asymmetric four-chip SRAM-resident pipeline (Section~\ref{sec:arch}, addressing Challenges~1 and~2).}
+Four \chip dies connected via a pipelined inter-chip fabric (\link) aggregate 18\,MB of on-chip SRAM, keeping both the screener and a full basecaller completely SRAM-resident without external DRAM weight fetches.
+Chip~0 screens continuously at low voltage and wakes Chips~1--3 only for the $\sim$1.2\% candidate reads.
+
+\item \textbf{Microsecond on-chip \ivfs and PVT sensing (Section~\ref{sec:ivfs}, addressing Challenges~2 and~3).}
+Workload queue depth, 2D early-exit stage, and hardened process--voltage--temperature (PVT) sensors drive independent per-chip power switches and glitch-free PLLs via per-chip V--f tables, switching between 0.602\,V retention sleep, 0.655\,V screening, and up to 1.220\,V burst decoding in 10\,$\mu$s.
+\end{enumerate}
+
+We evaluate \name using zero-leakage held-out human HG002 reads, a 3,000-read zero-shot clinical Sepsis benchmark, 13 measured silicon V--f power points from fabricated \chip dies, and trace-driven multi-gear power replay under conservative $CV^2f$ active power bounds.
+On zero-shot clinical Sepsis, \name retains 96.22\%--96.83\% of target reads while rejecting 99.75\%--99.95\% of human background reads using beam-free greedy decoding.
+At 1\% target prevalence, \name reduces core energy per read from 410.4\,mJ (full decoding) to 28.1\,mJ (14.6\x) in active screening and 4.6\,mJ (88.6\x) with ultra-low retention sleep, and cuts core energy by 13.1\x over 5\,ms off-chip PMIC DVFS at 50\,reads/s with zero deadline misses.
+
+\noindent This paper makes the following contributions:
+\begin{itemize}[leftmargin=1.2em,itemsep=2pt,topsep=2pt]
+\item \textbf{Root-cause characterization of edge selective sequencing.}
+We quantify how systolic-array misalignment, idle-power dominance, and millisecond PMIC switching cap the silicon efficiency of pre-basecalling filters, establishing three concrete architectural challenges.
+
+\item \textbf{Hardware-aligned 2D Pure-INT8 screening.}
+We co-design a 64\x64-aligned, multi-exit, beam-free integer Mixer that runs 2.59\x faster in 543\,KB of SRAM with 0.00\,pp softmax LUT degradation and outperforms unaligned baselines on zero-shot clinical Sepsis.
+
+\item \textbf{Asymmetric four-chip SRAM-resident architecture with microsecond \ivfs.}
+We show how pooling 18\,MB of on-chip SRAM across four chips with general inter-chip streaming, independent power rails, and PVT-calibrated 10\,$\mu$s voltage--frequency control eliminates DRAM weight traffic and deadline misses.
+
+\item \textbf{Silicon characterization and system evaluation.}
+We report 13-point measured silicon V--f power scaling (0.007--2.703\,W), four-chip board bring-up status, and conservative core energy and real-time stress evaluations.
+\todo{Finalize contribution bullet with live 4-chip board ADC power measurements.}
+\end{itemize}
+
+%======================================================================
+\section{Background and Motivation}
+\label{sec:bg}
+
+\subsection{Nanopore Selective Sequencing}
+
+In nanopore sequencing, a single-stranded DNA molecule translocates through a nanopore at roughly 450\,bases/s while ionic current is sampled at 4\,kHz~\cite{wang2021nanopore}.
+Real-time adaptive sampling (ReadUntil) reverses pore voltage to physically eject unwanted DNA strands within a short prefix window (typically 1--6\,s of signal)~\cite{payne2021readfish,kovaka2021uncalled}.
+Modern selective sequencing pipelines pair a lightweight pre-basecalling filter with a high-accuracy full basecaller (e.g., Bonito~\cite{ont_bonito}) and a fast read mapper (Minimap2~\cite{li2018minimap2}).
+If a stream contains target prevalence $p$, and the filter achieves target retention $r$ and background false-positive rate $b$, the fraction of reads admitted to full decoding is:
+\begin{equation}
+  f_{\mathrm{decode}} = p\,r + (1 - p)\,b.
+  \label{eq:admit}
+\end{equation}
+For $p{=}1\%$, a filter with $r{>}95\%$ and $b{<}0.3\%$ reduces full-decoding admissions to $f_{\mathrm{decode}} \approx 1.2\%$, making the screener and idle power the dominant determinants of edge energy.
+
+\subsection{Hardware Bottlenecks of Pre-Basecalling Filters}
+
+To understand why algorithmic filtering alone does not deliver proportional silicon efficiency, we characterize a baseline Pure-INT8 Shifted-Window Mixer filter ($W{=}32$ window, $C{=}96$ channels, $B{=}12$ blocks) executing on a standard 64\x64 systolic-array accelerator with 4.5\,MB of on-chip SRAM and board-level DVFS.
+Figure~\ref{fig:motiv} presents three quantitative measurements that expose the root causes of energy waste.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_motivation.pdf}
+  \caption{Motivation characterization (baseline architectures only): (a)~unaligned baseline Mixer utilization on a 64\x64 systolic array; (b)~active vs.\ idle core energy share at 1\% target prevalence as filtering shrinks active compute; (c)~core energy and missed ReadUntil deadlines under conventional 5\,ms off-chip PMIC DVFS across arrival rates.}
+  \label{fig:motiv}
+\end{figure*}
+
+\textbf{Observation~1 (Array Under-Utilization and Memory Spill).}
+As shown in Figure~\ref{fig:motiv}(a), an unaligned filter with $W{=}32$ and $C{=}96$ utilizes only 25.0\% of the 64\x64 systolic array during token mixing and 56.2\% during channel mixing, yielding 41.8\% overall MAC utilization (231,120 cycles per 1\,s chunk).
+Worse, naive post-training integer quantization and beam-free greedy CTC decoding degrade mapping recall sharply, while high-accuracy full basecallers exceed a single chip's 4.5\,MB on-chip SRAM and trigger external DRAM weight fetches.
+
+\textbf{Observation~2 (Idle-Power Wall).}
+Figure~\ref{fig:motiv}(b) breaks down core energy at 1\% target prevalence.
+In a two-gear baseline filter, idle static power already accounts for 66\% of total core energy.
+Once fast low-voltage screening shrinks active compute to a few millijoules per read, idle static power at the screening rail climbs to 87\% of total energy.
+Without an ultra-low retention sleep state between reads, further active compute reductions yield diminishing returns.
+
+\textbf{Observation~3 (Millisecond Off-Chip Switching Wall).}
+Figure~\ref{fig:motiv}(c) evaluates per-read sleep/wake adaptation using a conventional 5\,ms off-chip PMIC at 1\% target prevalence.
+At moderate arrival rates (2--30\,reads/s), voltage-ramp overhead inflates energy to 11--12\,mJ/read and pushes peak latency to 28.6\,ms.
+At 50\,reads/s, repeated 5\,ms transitions saturate the arrival budget, triggering queue collapse with 384 missed ReadUntil deadlines, 1,391\,ms tail latency, and a 3.7\x surge in core energy (41.2\,mJ/read).
+
+\subsection{Design Challenges}
+
+These three observations distill into three tightly coupled architectural challenges that \name resolves:
+\begin{itemize}[leftmargin=1.2em,itemsep=2pt,topsep=2pt]
+\item \textbf{Challenge~1:} Achieve near-100\% systolic-array utilization, hardware-exact integer accuracy, and zero-DRAM weight residency across both screening and full basecalling.
+\item \textbf{Challenge~2:} Eliminate idle static power domination (87\% of core energy) when rare-target workloads keep compute units lightly loaded.
+\item \textbf{Challenge~3:} Switch per-chip voltage and clock operating points fast enough to enter deep retention sleep between reads without violating streaming ReadUntil deadlines.
+\end{itemize}
+
+%======================================================================
+\section{System Overview}
+\label{sec:overview}
+
+Figure~\ref{fig:overview} depicts the end-to-end \name architecture built on a four-chip \chip board.
+Unchanged baseline systolic-array compute and SRAM substrates appear in gray; architectural additions introduced or coordinated by \name appear in matte crimson.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_overview.pdf}
+  \caption{System overview of \name on a four-chip \chip board. Gray blocks represent baseline systolic-array cores, SRAM banks, and power rails; crimson blocks highlight the added hardware-aligned 2D screener, SPU8 exit monitor, \link wake-up fabric, PVT \texttt{DVFS Sensor}, and microsecond \ivfs control loop.}
+  \label{fig:overview}
+\end{figure*}
+
+\textbf{Asymmetric Four-Chip Execution.}
+The four chips collectively expose 18\,MB of on-chip SRAM ($4\times 4.5$\,MB).
+Chip~0 hosts the compact 543\,KB Pure-INT8 2D screener inside its local SRAM and inspects incoming signal chunks continuously at a low-voltage screening gear (0.655\,V).
+Over 99.7\% of non-target background reads exit Chip~0 and trigger immediate host skip or ReadUntil ejection.
+Only the $\sim$1.2\% candidate reads traverse the pipelined \link interconnect to wake Chips~1--3, which hold a high-accuracy multi-layer basecaller completely resident across their combined 13.5\,MB of on-chip SRAM---eliminating external DRAM weight fetches.
+
+\textbf{Hardware vs.\ Software Responsibility.}
+\name maintains a crisp division across layers: \emph{offline training and compilation} enforce 64\x64 tile alignment, power-of-two QAT, SPU8 softmax matching, blank-bias calibration, and layer partitioning across the four SRAM pools; \emph{on-chip hardware} handles cycle-level INT8 matrix execution, 8-segment softmax evaluation, confidence-gated early exit, inter-chip wake packets, PVT delay tracking, and 10\,$\mu$s voltage--frequency rail transitions.
+
+\textbf{Generality of Hardware Primitives.}
+None of the underlying silicon units or ISA instructions are specialized to DNA basecalling.
+The 64\x64 systolic array executes generic INT8 GEMMs; the Special Processing Unit (\texttt{SPU}) provides generic piecewise-linear softmax, token pruning, and token merging; \link provides generic multi-chip pipelined tensor streaming; and \ivfs + \texttt{DVFS Sensor} implement generic workload- and PVT-driven rail switching.
+The exact same hardware primitives naturally accelerate always-on audio keyword spotting followed by cloud-free ASR, continuous ECG/EEG anomaly screening, and speculative draft-then-verify LLM decoding.
+
+%======================================================================
+\section{Hardware-Aligned 2D Screener}
+\label{sec:alg}
+
+This section addresses \textbf{Challenge~1} by co-designing the screening model's tensor dimensions, early-exit structure, integer arithmetic, and CTC decoding directly around the fixed \core 64\x64 systolic array and \texttt{SPU}.
+
+\subsection{Systolic-Array Tile Alignment}
+
+A Shifted-Window Mixer processes a downsampled chunk of $L$ temporal tokens and $C$ channels by alternating local token-mixing MLPs of window length $W$ and channel-mixing MLPs of hidden width $H$.
+On a $64\times 64$ systolic array, each linear projection of dimensions $(M, K)\times(K, N)$ requires $\lceil M/64 \rceil \lceil K/64 \rceil \lceil N/64 \rceil$ array tile passes.
+Whenever $W$ or $C$ is not a multiple of 64, partial tiles waste active MAC lanes linearly along each unaligned dimension.
+
+Figure~\ref{fig:align} contrasts the unaligned baseline ($W{=}32, C{=}96$) against our primary aligned architecture ($W{=}64, C{=}64, B{=}16$, denoted \emph{Aligned-B16}).
+Setting both $W$ and $C$ to multiples of 64 (either $C{=}64, B{=}16$ or wider $C{=}128, B{=}8$, denoted \emph{Aligned-B8}) aligns every token-mixing and channel-mixing projection exactly to the 64\x64 tile boundary, saturating 100\% of tile lanes inside Mixer blocks and leaving only the tiny stem and 5-class CTC output head partially filled.
+Crucially, because cycle latency drops by more than 2.5\x, \emph{Aligned-B16} can run at a lower supply voltage and frequency (0.655\,V, 356\,MHz) while still finishing each chunk faster than the unaligned baseline running at a higher nominal voltage (0.803\,V, 588\,MHz).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figs/fig_array_align.pdf}
+  \caption{Before/after mapping on the 64\x64 systolic array (each sub-tile represents $16\times 16$ MACs): (a)~unaligned baseline leaves 75\% of token-mix lanes idle (58.2\% idle overall); (b)~aligned Pure-INT8 ($W{=}64, C{=}64$) saturates 100\% of Mixer tile lanes (97.2\% overall utilization, 2.59\x fewer cycles).}
+  \label{fig:align}
+\end{figure}
+
+\subsection{Two-Dimensional Progressive Early Exit}
+
+Single-axis prefix screening still evaluates the full network depth on easy chunks (e.g., high-SNR homopolymer or clearly non-target segments).
+\name extends screening along two orthogonal dimensions, illustrated in Figure~\ref{fig:uarch}(a):
+\begin{itemize}[leftmargin=1.2em,itemsep=1.5pt,topsep=2pt]
+\item \textbf{Temporal prefix dimension:} Incoming signals are evaluated incrementally at streaming checkpoints (1\,s, 2\,s, 4\,s, and 6\,s) using strict prefix-only normalization without lookahead statistics. A read stops screening immediately upon matching the target reference or is discarded at the 6\,s limit.
+\item \textbf{Network depth dimension:} Lightweight linear CTC exit heads attach at intermediate block boundaries ($B\in\{4,8,12,16\}$ for \emph{Aligned-B16}; $B\in\{4,8\}$ for \emph{Aligned-B8}). After each exit block, the \texttt{SPU} computes mean frame confidence over non-blank tokens; if confidence exceeds threshold $\tau$, the 2D Exit Gate halts remaining blocks for that chunk and advances immediately to the next chunk.
+\end{itemize}
+During training, intermediate exit heads are co-trained with alignment-free CTC loss plus self-distillation from the final block's log-probabilities so early exits retain sharp alignment accuracy.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_uarch_ivfs.pdf}
+  \caption{Hardware mechanism detail: (a)~elastic 2D early-exit datapath with exact INT32 accumulation, power-of-two rescaling, blank-calibrated exit heads, and 8-segment piecewise-linear SPU softmax; (b)~closed-loop microsecond \ivfs FSM integrating queue/exit telemetry, hardened PVT \texttt{DVFS Sensor}, per-chip V--f LUTs, and independent power switches and PLLs.}
+  \label{fig:uarch}
+\end{figure*}
+
+\subsection{Hardware-Exact Pure-INT8 and Greedy CTC}
+
+Deploying quantized sequence models onto fixed integer accelerators commonly fails at two points: activation-outlier clipping and mismatch between floating-point training softmax and on-chip lookup-table approximations.
+We eliminate both sources of discrepancy by construction:
+\begin{enumerate}[leftmargin=1.4em,itemsep=1.5pt,topsep=2pt]
+\item \textbf{Algebraic BatchNorm folding and $p_{99.9}$ power-of-two QAT:} All BatchNorm layers fold exactly into preceding linear weights prior to QAT. Activation scales are calibrated at the $99.9\text{th}$ percentile (avoiding outlier-driven collapse observed under naive max calibration) and rounded to exact powers of two using exponent manipulation so all inter-layer rescaling executes via bit-shifts on INT32 accumulators.
+\item \textbf{8-segment \texttt{SPU} softmax straight-through estimator:} During QAT, the CTC head uses a bit-exact software model of the chip's 8-segment piecewise-linear softmax unit in the forward pass with smooth gradients in the backward pass, guaranteeing identical inference logits in silicon.
+\item \textbf{Blank-bias calibration for beam-free greedy decoding:} Beam search requires host-side dynamic programming and memory allocation. By calibrating a scalar additive offset on the CTC blank logit on the validation set, simple frame-wise greedy \texttt{argmax} (\texttt{beam=1}) closes the retention gap to beam-5 decoding while running entirely on chip.
+\end{enumerate}
+
+%======================================================================
+\section{Four-Chip SRAM-Resident Pipeline}
+\label{sec:arch}
+
+This section addresses \textbf{Challenges~1 and~2} at the multi-chip system level by eliminating off-chip DRAM weight traffic for full basecalling while isolating low-voltage screening from burst decoding.
+
+\subsection{Asymmetric Multi-Chip Partitioning}
+
+Each \chip die integrates 4.5\,MB of on-chip SRAM alongside its 64\x64 MAC array.
+While our packed Pure-INT8 screener fits easily inside a single chip (under 12\% of one chip's SRAM), a production-grade full basecaller requires several megabytes of weights and intermediate activations.
+Instead of fetching weights repeatedly from external LPDDR/DRAM on a single die, \name links four identical \chip dies on a compact board to form an 18\,MB unified on-chip SRAM pool:
+\begin{itemize}[leftmargin=1.2em,itemsep=1.5pt,topsep=2pt]
+\item \textbf{Chip~0 (Always-on screener):} Holds the entire \emph{Aligned-B16} screener (weights plus double-buffered activations in 543\,KB SRAM) and processes every incoming read chunk continuously at low voltage.
+\item \textbf{Chips~1--3 (On-demand full decoder):} Partition the layers of the full basecalling network across their combined 13.5\,MB of on-chip SRAM in a weight-stationary pipeline. Because all decoder weights remain resident in SRAM, waking Chips~1--3 requires zero external DRAM weight fetches.
+\end{itemize}
+
+\subsection{Pipelined Inter-Chip Fabric and ISA}
+
+Chips communicate directly over \link, a dedicated pipelined chip-to-chip interconnect controlled by a dual-issue ISA (\texttt{RTTLD}, \texttt{AP}, \texttt{NPU}, \texttt{SS}, \texttt{SAS}) that overlaps inter-chip tensor transfers with array computation and special-function processing.
+When Chip~0's 2D Exit Monitor flags a candidate target match (occurring on only $f_{\mathrm{decode}}\approx 1.2\%$ of reads at 1\% prevalence per Equation~\eqref{eq:admit}), it issues a wake packet over \link to the \ivfs controllers of Chips~1--3 and streams the candidate read's raw signal buffer into Chip~1.
+Chips~1--3 execute the full basecaller in pipeline fashion and return immediately to retention sleep upon draining the candidate queue.
+\todo{Add exact measured \link bisection bandwidth (GB/s), hop latency (cycles), and link energy (pJ/bit) from silicon/RTL characterization.}
+
+%======================================================================
+\section{Microsecond On-Chip IVFS}
+\label{sec:ivfs}
+
+This section addresses \textbf{Challenges~2 and~3} by replacing millisecond off-chip power regulation with microsecond on-chip voltage--frequency scaling driven jointly by algorithmic screening telemetry and hardened PVT sensors.
+
+\subsection{Closed-Loop Telemetry and Operating Gears}
+
+Figure~\ref{fig:uarch}(b) details the \ivfs control plane.
+Unlike reactive CPU/GPU governors that infer load indirectly from coarse OS utilization windows, \ivfs consumes three direct hardware signals:
+\begin{enumerate}[leftmargin=1.4em,itemsep=1.5pt,topsep=2pt]
+\item \textbf{2D screening stage and queue occupancy:} Tells the finite-state machine (FSM) whether Chip~0 is idle between reads, actively screening prefixes, or experiencing a burst arrival backlog, and whether Chips~1--3 have pending candidate matches.
+\item \textbf{Hardened PVT \texttt{DVFS Sensor}:} Continuously measures on-die critical-path delay variation caused by process corners, voltage droop, temperature drift, and silicon aging, selecting safe clock margins without pessimistic static guardbands.
+\item \textbf{Per-chip calibrated V--f LUT:} Stores 13 verified operating gears per die, mapped to four logical operating modes: \emph{Retention Sleep} (0.602\,V, 281\,MHz, 0.002\,W static), \emph{Low-V Screening} (0.655\,V, 356\,MHz), \emph{Nominal Decode} (0.803\,V, 588\,MHz), and \emph{Burst Decode} (up to 1.220\,V, 1.11\,GHz).
+\end{enumerate}
+
+\subsection{Eliminating the Millisecond Switching Wall}
+
+Each die on the four-chip board receives independent dual power rails (\texttt{TVDD1} and \texttt{TVDD2}) paired with on-chip power switches and glitch-free PLL clock multiplexers, enabling independent per-chip gear transitions in 10\,$\mu$s.
+Figure~\ref{fig:timing} contrasts streaming ReadUntil behavior under 5\,ms off-chip PMIC switching against 10\,$\mu$s on-chip \ivfs.
+Under a 5\,ms PMIC, waking and sleeping around a sub-millisecond screening burst spends an order of magnitude more time stalling on voltage ramps than computing, causing rapid backlog accumulation at high pore concurrency.
+With 10\,$\mu$s on-chip \ivfs, transition overhead is negligible relative to chunk screening time (0.251\,ms), allowing Chip~0 to snap into 0.602\,V retention sleep between every read and allowing Chips~1--3 to sleep through nearly 99\% of the sequencing run while still meeting sub-10\,ms ReadUntil deadlines.
+\todo{Insert measured oscilloscope rail-transition waveform verifying exact settling time ($\mu$s) and multi-corner SRAM data-retention stability at 0.602\,V.}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_timing.pdf}
+  \caption{Streaming ReadUntil execution timeline (not to scale): (a)~conventional 5\,ms off-chip PMIC switching stalls Chip~0 on voltage ramps, accumulating backlog and 384 late reads at 50\,reads/s; (b)~on-chip 10\,$\mu$s \ivfs lets Chip~0 sleep at 0.602\,V between reads and wakes Chips~1--3 only upon rare candidate matches, achieving zero late reads.}
+  \label{fig:timing}
+\end{figure*}
+
+%======================================================================
+\section{Silicon Prototype and Methodology}
+\label{sec:meth}
+
+\subsection{Silicon Chip and Four-Chip Board}
+
+Figure~\ref{fig:proto} reserves space for the fabricated \chip die micrograph and four-chip demonstration board photograph.
+Table~\ref{tab:spec} consolidates the authoritative hardware and board parameters used throughout our evaluation; unmeasured physical synthesis and board-wide power parameters are explicitly flagged as pending.
+
+\begin{figure}[t]
+  \centering
+  \figbox{1.45in}{\textbf{[TODO: Die Micrograph \& Four-Chip Board Photo]}\\Left: \chip die photo annotated with 64\x64 array, 4.5\,MB SRAM, SPU, AC-Link, AC-IVFS, and DVFS Sensor.\\Right: Four-chip PCB with FPGA host, independent dual PMIC+DCDC rails, and 5\,kS/s ADC headers.}
+  \caption{Fabricated \chip silicon prototype and four-chip demonstration board. \todo{Replace placeholder with high-resolution die micrograph and lab board photograph.}}
+  \label{fig:proto}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Authoritative \chip silicon and four-chip board parameters. Pending physical synthesis and board-level measurements are explicitly marked.}
+\label{tab:spec}
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}lp{4.75cm}@{}}
+\toprule
+\textbf{Component / Param.} & \textbf{Specification} \\
+\midrule
+Node \& die area & \todo{Process node (nm), die size ($\text{mm}^2$)} \\
+Compute core (\core) & 64\x64 3D systolic MAC array (INT8/INT32) \\
+On-chip SRAM & 4.5\,MB / chip (18.0\,MB across 4 chips) \\
+Special unit (\texttt{SPU}) & Token Pruner/Merger, 8-seg PWL Softmax LUT \\
+Inter-chip (\link) & Pipelined 4-chip fabric, dual-issue ISA \\
+Power control (\ivfs) & 13 measured V--f points (0.602--1.220\,V) \\
+Frequency range & 281.25\,MHz--1112.50\,MHz (measured) \\
+Switch latency & 10\,$\mu$s on-chip (vs.\ 5\,ms off-chip PMIC) \\
+PVT monitoring & Hardened \texttt{DVFS Sensor} IP per die \\
+Demo board & FPGA host + 4 dies, independent \texttt{TVDD1/2} \\
+Board telemetry & 5.0\,kS/s ADC voltage/current capture + GUI \\
+Bring-up status & 4-chip RTL sim \& on-board \texttt{TINYX3} verified \\
+Board BOM / I/O & \todo{Measure FPGA, AC-Link, PMIC losses (W)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Baseline Taxonomy and Workloads}
+
+To separate primary deployment systems cleanly from internal design-space ablations, Table~\ref{tab:baselines} defines our evaluation taxonomy.
+
+\begin{table}[t]
+\centering
+\caption{Baseline and design-space taxonomy separating primary system tiers from internal ablation variants.}
+\label{tab:baselines}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}llp{4.35cm}@{}}
+\toprule
+\textbf{Tier / Name} & \textbf{Class} & \textbf{Description} \\
+\midrule
+\texttt{Full Decode} & Primary & Full basecalling of all reads at 0.803\,V \\
+\texttt{2-Gear Base} & Primary & Unaligned INT8 ($W32,C96$) + 0.756/0.803\,V \\
+\texttt{5\,ms PMIC} & Primary & Aligned filter + off-chip 5\,ms PMIC DVFS \\
+\texttt{Jetson / GPU} & Primary & \todo{Matched-throughput wall-power GPU} \\
+\midrule
+\texttt{TINYX011} & Ref. & Floating-point CNN filter (TargetCall~\cite{cavlak2024targetcall}) \\
+\texttt{Aligned Full} & Ablation & \emph{Aligned-B16} full-read + 0.655\,V active gear \\
+\texttt{Ours (0.655V)} & Ablation & \emph{Aligned-B16} 6\,s prefix + 0.655\,V ($CV^2f$) \\
+\texttt{Ours (+Sleep)} & \name & + 10\,$\mu$s \ivfs + 0.602\,V retention sleep \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Zero-Leakage Training and Evaluation Datasets.}
+All aligned Pure-INT8 Mixers are trained strictly on human HG002 nanopore reads using a zero-leakage file split: 39,640 GRCh38-labeled training chunks (\texttt{human/\{41,44\}}) and 969 validation chunks (\texttt{human/47}), labeled via \texttt{minimap2 -c} with mux-scan files excluded.
+Training executes two stages: (1)~pure GRCh38 CTC loss with final-to-early self-distillation, followed by (2)~BatchNorm folding, $p_{99.9}$ power-of-two QAT with 8-segment \texttt{SPU} softmax STE, and validation blank-bias calibration.
+We evaluate on two disjoint test suites under exact INT32 arithmetic and 8-segment \texttt{SPU} softmax:
+(i)~\textbf{Held-out HG002} (384 reads from \texttt{human2/49}: 151 odd-autosome targets, 157 background reads), and
+(ii)~\textbf{Zero-shot Clinical Sepsis vs.\ Human} (1,000 bacterial Sepsis reads with 979 ground-truth mappable targets + 2,000 Human background reads, evaluated strictly out-of-domain with no bacterial training).
+\todo{Expand evaluation to additional microbial/viral cohorts (e.g., Lambda phage, SARS-CoV-2, Zymo mock community).}
+
+\textbf{Conservative $CV^2f$ Energy Replay Methodology.}
+Core energy replay combines real per-read screening metrics from the 3,000-read Sepsis test with the 13 measured silicon power points from fabricated \chip silicon (5\,m$\Omega$ sense resistor).
+To prevent optimistic bias from low-activity test vectors at 0.655\,V (where raw silicon load measured 0.104\,W), we apply a conservative $CV^2f$-scaled active load bound anchored to the heavy-load 0.803\,V point:
+$P_{\mathrm{cons}}(0.655\,\text{V}) = 0.992\cdot(0.655/0.803)^2\cdot(356.25/587.5) = 0.397\,\text{W}$ (3.8\x higher than the raw 0.104\,W reading).
+All energy evaluations report active and idle core energy separately and evaluate target prevalences of 10\%, 1\%, and 0.1\% as well as streaming arrival rates from 2 to 50\,reads/s.
+
+%======================================================================
+\section{Evaluation}
+\label{sec:eval}
+
+\subsection{Measured Silicon Power Characterization}
+\label{sec:eval_silicon}
+
+Figure~\ref{fig:silicon} and Table~\ref{tab:silicon} report all 13 voltage--frequency operating points measured directly on fabricated \chip silicon across 0.602--1.220\,V and 281.25--1112.50\,MHz.
+Dynamic core load power spans 386\x from 0.007\,W (0.602\,V, 281\,MHz) to 2.703\,W (1.220\,V, 1.11\,GHz), while static power drops by over 1,000\x from 2.176\,W down to 0.002\,W at 0.602\,V.
+Crucially, between the nominal 0.803\,V decode rail (0.992\,W load, 0.130\,W static) and the low-voltage 0.655\,V screening rail (0.104\,W raw load, 0.397\,W conservative $CV^2f$ bound, 0.049\,W static), core power falls dramatically while frequency stays at 356.25\,MHz---ample throughput for our 2.59\x-faster aligned screener.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figs/fig_silicon_vf.pdf}
+  \caption{Measured 13-point \chip silicon core power scaling across 0.602--1.220\,V (281--1113\,MHz). The open diamond marks our conservative $CV^2f$ active screening bound (0.40\,W) at 0.655\,V.}
+  \label{fig:silicon}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Measured \chip silicon core power across all 13 V--f operating points (5\,m$\Omega$ sense resistor).}
+\label{tab:silicon}
+\footnotesize
+\setlength{\tabcolsep}{3.1pt}
+\begin{tabular}{@{}cccc@{\hspace{10pt}}cccc@{}}
+\toprule
+\textbf{TVDD1} & \textbf{Freq} & \textbf{Static} & \textbf{Load} & \textbf{TVDD1} & \textbf{Freq} & \textbf{Static} & \textbf{Load} \\
+(V) & (MHz) & (W) & (W) & (V) & (MHz) & (W) & (W) \\
+\midrule
+\textbf{0.602} & \textbf{281.25} & \textbf{0.002} & \textbf{0.007} & 0.904 & 737.50 & 0.201 & 1.385 \\
+\textbf{0.655} & \textbf{356.25} & \textbf{0.049} & \textbf{0.104} & 0.955 & 800.00 & 0.255 & 1.572 \\
+0.703 & 437.50 & 0.242 & 0.313 & 1.005 & 862.50 & 0.323 & 1.773 \\
+0.756 & 512.50 & 0.217 & 0.699 & 1.056 & 925.00 & 0.421 & 1.982 \\
+\textbf{0.803} & \textbf{587.50} & \textbf{0.130} & \textbf{0.992} & 1.108 & 987.50 & 0.597 & 2.205 \\
+0.857 & 662.50 & 0.160 & 1.194 & 1.161 & 1037.50 & 1.035 & 2.448 \\
+ & & & & \textbf{1.220} & \textbf{1112.50} & \textbf{2.176} & \textbf{2.703} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\takeawaybox{Takeaway 1}{Measured \chip silicon provides a 386\x dynamic power range and 0.002\,W static floor at 0.602\,V, creating the physical headroom required to decouple always-on screening from burst decoding.}
+
+\subsection{Array Mapping, Accuracy, and Fidelity}
+\label{sec:eval_acc}
+
+\textbf{Systolic-Array Speedup.}
+Table~\ref{tab:array} quantifies exact 64\x64 array mapping across all Pure-INT8 variants.
+\emph{Aligned-B16} increases array utilization from 41.8\% to 97.2\% and reduces cycles per 1\,s chunk by 2.59\x (from 231,120 to 89,320) while fitting in 11.8\% of one chip's 4.5\,MB SRAM (494\,KB packed checkpoint).
+Early exit at block 8 reaches 5.03\x speedup (0.129\,ms/chunk at 0.655\,V).
+Critically, \emph{Aligned-B16} at 0.655\,V (0.251\,ms) runs 1.57\x faster than the unaligned baseline at 0.803\,V (0.393\,ms), directly converting array alignment into voltage-scaling headroom.
+
+\begin{table}[t]
+\centering
+\caption{Exact 64\x64 systolic-array cycle count, speedup, utilization, SRAM footprint (SR, \% of 4.5\,MB), and single-chunk latency at 0.655\,V and 0.803\,V.}
+\label{tab:array}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\input{figs/tab_array.tex}
+\end{table}
+
+\textbf{Zero-Shot Clinical Accuracy and Hardware Fidelity.}
+Table~\ref{tab:acc} summarizes zero-leakage HG002 and zero-shot 3,000-read clinical Sepsis screening results under exact INT32 arithmetic and 8-segment \texttt{SPU} softmax.
+On full-read greedy decoding (\texttt{beam=1}), \emph{Aligned-B16} raises Sepsis target retention by +2.04\,pp over the unaligned Pure-INT8 baseline (96.22\% vs.\ 94.18\%) while cutting false positives from 0.40\% to 0.25\% (99.75\% rejection; 100.0\% rejection = 0/2,000 FP at $\text{MQ}{\ge}5$).
+\emph{Aligned-B8} reaches 96.83\% retention (99.75\% rejection) at 1.72\x speedup and 83.20\% / 82.13\% HG002 identity (\texttt{beam=5 / 1}).
+On 6\,s streaming prefixes, our blank-calibrated aligned models lose at most 0.41\,pp when dropping beam search (\emph{Aligned-B8}: 0.00\,pp drop), compared to a 5.21\,pp collapse in the unaligned baseline.
+Across all exits and models, packed INT8 checkpoints match INT32 hardware reference outputs with $0.00\times 10^0$ max error and suffer 0.00\,pp identity drop under 8-segment \texttt{SPU} softmax.
+
+\begin{table*}[t]
+\centering
+\caption{Zero-leakage held-out HG002 (384 reads) and zero-shot clinical Sepsis vs.\ Human (3,000 reads) screening accuracy under exact INT32 arithmetic and 8-segment \texttt{SPU} softmax with beam-free greedy decoding (\texttt{b1}).}
+\label{tab:acc}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\input{figs/tab_accuracy.tex}
+\end{table*}
+
+\takeawaybox{Takeaway 2}{Aligning Mixer dimensions to the 64\x64 array and co-training for hardware-exact INT8/SPU8 execution yields simultaneous 2.59\x speedup, higher zero-shot clinical retention (+2.04\,pp), lower false positives, and beam-free greedy resilience.}
+
+\subsection{Energy and Real-Time Streaming}
+\label{sec:eval_energy}
+
+Figure~\ref{fig:energy} presents our headline core energy and real-time ReadUntil streaming evaluation anchored to the 3,000-read Sepsis results and conservative $CV^2f$ silicon bounds.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_energy_main.pdf}
+  \caption{Headline energy and streaming evaluation: (a)~active vs.\ idle core energy per read at 1\% target prevalence (2\,reads/s, conservative $CV^2f$ bound at 0.655\,V); (b)~energy reduction over full decoding across target prevalences (10\%, 1\%, 0.1\%); (c)~per-read ReadUntil streaming comparing 10\,$\mu$s on-chip \ivfs against 5\,ms off-chip PMIC across 2--50\,reads/s.}
+  \label{fig:energy}
+\end{figure*}
+
+\textbf{Core Energy Breakdown.}
+In Figure~\ref{fig:energy}(a), full basecalling at 0.803\,V consumes 410.4\,mJ/read.
+The unaligned two-gear baseline reduces this to 90.0\,mJ/read (4.6\x), where 59.5\,mJ is idle static energy.
+Deploying \emph{Aligned-B16} at 0.655\,V ($CV^2f$ bound) drops total energy to 33.7\,mJ/read (12.2\x) on full reads and 28.1\,mJ/read (14.6\x; only 3.6\,mJ active compute) under 6\,s progressive screening.
+Activating microsecond \ivfs retention sleep (0.602\,V) collapses idle energy from 24.4\,mJ to 1.0\,mJ, cutting total core energy to 4.6\,mJ/read (88.6\x reduction vs.\ full decoding, 19.4\x over the two-gear baseline).
+
+\textbf{Target Prevalence Scaling.}
+Figure~\ref{fig:energy}(b) sweeps clinical target prevalence from 10\% down to 0.1\%.
+Because active screening energy dominates less as targets become rarer, \name's advantage scales super-linearly with selectivity: core energy reduction grows from 15.8\x at 10\% prevalence to 88.6\x at 1\% prevalence and 157.6\x (2.6\,mJ/read) at 0.1\% prevalence.
+
+\textbf{Real-Time ReadUntil Streaming.}
+Figure~\ref{fig:energy}(c) evaluates per-read sleep/wake adaptation across 2--50\,reads/s at 1\% target prevalence.
+Between 2 and 30\,reads/s, 10\,$\mu$s on-chip \ivfs delivers 2.92\x--3.49\x lower energy than a 5\,ms off-chip PMIC while cutting max latency from 28.64\,ms to 8.68\,ms.
+At 50\,reads/s, the 5\,ms PMIC suffers queue instability (384 late reads, 1,391\,ms tail latency, 41.2\,mJ/read), whereas 10\,$\mu$s \ivfs sustains \textbf{zero late reads}, 8.68\,ms max latency, and 3.14\,mJ/read (13.1\x lower energy).
+
+\takeawaybox{Takeaway 3}{Array alignment and 0.655\,V screening shrink active core energy by over 110\x (410.4 to 3.6\,mJ/read), making 10\,$\mu$s retention sleep essential to unlock the full 88.6\x energy reduction and sustain zero deadline misses at 50\,reads/s.}
+
+\subsection{Full-System Board Comparison}
+\label{sec:eval_board}
+
+While Sections~\ref{sec:eval_silicon}--\ref{sec:eval_energy} ground core energy in measured silicon power points and real 3,000-read clinical screening traces, complete system-level wall-power accounting requires measuring all four \chip dies, \link I/O, FPGA host control, and PMIC conversion efficiency simultaneously under sustained streaming traces, alongside matched-throughput edge GPU measurements (e.g., NVIDIA Jetson Orin).
+Four-chip RTL simulation and four-chip board execution have already passed for \texttt{TINYX3}; Table~\ref{tab:board_todo} defines the exact end-to-end measurement matrix to be populated once \emph{Aligned-B16} and full multi-chip decoding complete live board integration.
+
+\begin{table}[t]
+\centering
+\caption{End-to-end system comparison matrix (board ADC telemetry and matched edge GPU baselines pending live four-chip integration).}
+\label{tab:board_todo}
+\scriptsize
+\setlength{\tabcolsep}{2.3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{System} & \textbf{Rate} & \textbf{Core} & \textbf{Board} & \textbf{mJ / read} \\
+ & (reads/s) & (W) & (W) & (1\% prev.) \\
+\midrule
+Jetson (Full) & \todo{meas.} & --- & \todo{meas.} & \todo{meas.} \\
+Jetson + Filter & \todo{meas.} & --- & \todo{meas.} & \todo{meas.} \\
+\name (Core) & 50 (0 late) & 0.002--0.99 & --- & 4.63 (2/s) \\
+\name (Board) & \todo{meas.} & \todo{ADC} & \todo{ADC} & \todo{meas.} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Ablation, Sensitivity, and Overhead}
+\label{sec:eval_ablation}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_ablation_prefix.pdf}
+  \caption{Ablation and sensitivity: (a)~stepwise mechanism ablation ladder at 1\% target prevalence; (b)~zero-shot Sepsis target retention across 1--6\,s streaming prefix budgets (\texttt{beam=1}, rejection $>$99.65\%); (c)~core energy across 2--50\,reads/s arrival rates.}
+  \label{fig:ablation}
+\end{figure*}
+
+\textbf{Mechanism Ablation.}
+Figure~\ref{fig:ablation}(a) isolates each mechanism's contribution at 1\% target prevalence.
+Adding the baseline two-gear filter yields 4.6\x reduction; aligning the Mixer to the 64\x64 array alone (without lowering voltage) reaches 5.6\x; exploiting the 2.59\x latency slack to operate at 0.655\,V with 6\,s progressive screening jumps to 14.6\x; and adding 10\,$\mu$s \ivfs retention sleep unlocks the final leap to 88.6\x.
+
+\textbf{Prefix Budget and Rate Robustness.}
+Figure~\ref{fig:ablation}(b) sweeps the streaming prefix limit from 1\,s to 6\,s on zero-shot clinical Sepsis (\texttt{beam=1}).
+Both aligned models consistently exceed the unaligned Pure-INT8 baseline across 2\,s--6\,s budgets while keeping background rejection above 99.65\% (99.95\% at $\text{MQ}{\ge}5$).
+Figure~\ref{fig:ablation}(c) confirms that 2D progressive screening plus 10\,$\mu$s \ivfs scales monotonically from 2 to 50\,reads/s, driving per-read energy down from 27.2\,mJ to 3.84\,mJ as active utilization amortizes idle overhead with zero late reads.
+
+\textbf{Hardware Overhead Accounting.}
+Table~\ref{tab:overhead} itemizes the storage, area, and latency overhead of \name's added mechanisms.
+Packed model storage adds only 543\,KB (11.8\% of Chip~0's 4.5\,MB SRAM), and 13-entry per-chip V--f tables require negligible register storage ($<$256\,B).
+\todo{Populate exact post-synthesis/post-P\&R silicon area ($\text{mm}^2$ and \% of die) and static power overhead for \texttt{SPU}, \link, \ivfs, and \texttt{DVFS Sensor}.}
+
+\begin{table}[t]
+\centering
+\caption{Hardware area, storage, and switching overhead of \name components per \chip die.}
+\label{tab:overhead}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Added Unit} & \textbf{Storage / SRAM} & \textbf{Die Area} & \textbf{Latency} \\
+\midrule
+Aligned-B16 & 543\,KB (11.8\%) & 0\% (SA reuse) & 0.251\,ms/chk \\
+SPU8 + Exit & $<$1\,KB LUT & \todo{fill \%} & \todo{cycles} \\
+\link Fabric & Buf.\ \todo{KB} & \todo{fill \%} & \todo{cyc/hop} \\
+\ivfs + PVT & $<$256\,B LUT & \todo{fill \%} & 10\,$\mu$s switch \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\section{Related Work}
+\label{sec:related}
+
+\textbf{Software Pre-Basecalling and Raw-Signal Filters.}
+Readfish~\cite{payne2021readfish} pairs GPU basecalling with ReadUntil ejection, while UNCALLED~\cite{kovaka2021uncalled}, SquiggleNet~\cite{bao2021squigglenet}, RawHash~\cite{firtina2023rawhash}, and RawHash2~\cite{firtina2024rawhash2} map or classify raw squiggles directly on CPUs/GPUs.
+TargetCall~\cite{cavlak2024targetcall} demonstrated lightweight CNN pre-basecalling filters, which still rely on floating-point execution and host-centric scheduling.
+In contrast, \name co-designs an array-aligned Pure-INT8 2D Mixer with four-chip SRAM residency and microsecond on-chip voltage--frequency scaling.
+
+\textbf{Genomic Accelerators.}
+SquiggleFilter~\cite{dunn2021squigglenet_hw} targets fixed-reference viral DTW matching on a small ASIC; GenPIP~\cite{mao2022genpip} and GenStore~\cite{mansourighiasi2022genstore} accelerate genome analysis via in-memory and in-storage processing.
+\name is complementary: it runs programmable neural screening and full basecalling on general-purpose multi-chip systolic-array silicon without fixing the reference genome in hardware.
+
+\textbf{Multi-Chip Accelerators and Fast On-Chip DVFS.}
+Multi-chip-module inference systems such as Simba~\cite{shao2019simba} scale throughput via uniform partitioning, whereas \name exploits the extreme read asymmetry of selective sequencing to park three of four chips in retention sleep for nearly 99\% of reads.
+Per-core fast switching regulators~\cite{kim2008system} showed the benefit of microsecond DVFS for CPUs; \name couples 10\,$\mu$s on-chip \ivfs and hardened PVT sensing directly to neural early-exit telemetry.
+
+%======================================================================
+\section{Conclusion}
+\label{sec:conc}
+
+We presented \name, an algorithm--hardware co-designed four-chip accelerator for energy-adaptive nanopore selective sequencing.
+By aligning a two-dimensional early-exit Pure-INT8 Mixer to the 64\x64 systolic array, pooling 18\,MB of on-chip SRAM across four asymmetrically woken chips, and switching independent per-chip rails in 10\,$\mu$s using on-chip \ivfs and PVT sensors, \name resolves the compute misalignment, DRAM weight-traffic, idle-power, and millisecond PMIC switching walls simultaneously.
+Evaluated on zero-shot clinical Sepsis reads and 13 measured silicon operating points, \name achieves 2.59\x faster screening, $>$96\% target retention, $>$99.7\% background rejection, 14.6\x--88.6\x lower modeled core energy per read at 1\% target prevalence, and zero deadline misses at 50\,reads/s.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}

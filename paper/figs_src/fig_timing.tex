@@ -1,0 +1,54 @@
+\documentclass[tikz,border=1pt]{standalone}
+\newcommand\figscale{1.0571}
+\input{figstyle}
+\begin{document}
+% Streaming ReadUntil timing comparison (not to scale):
+% (a) Off-chip 5 ms PMIC DVFS stalls and misses deadlines at 50 reads/s.
+% (b) On-chip 10 us AC-IVFS + 4-chip asymmetric wake-up stays well inside the budget.
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % ===== (a) Off-Chip 5 ms PMIC Baseline =====
+  \node[ttl] at (0.0,3.15) {(a) Conventional off-chip PMIC DVFS (5\,ms transition penalty; 384 late reads at 50\,reads/s)};
+
+  \node[font=\annfont, anchor=east] at (1.85,2.62) {PMIC rail};
+  \node[font=\annfont, anchor=east] at (1.85,2.04) {Chip 0 screen};
+
+  % Slots for PMIC: long gray/salmon 5ms ramp up, short active, 5ms ramp down -> next read queues!
+  \draw[fill=magl, draw=mag] (2.00,2.42) rectangle (4.35,2.82) node[midway, font=\annfont, text=mag] {5\,ms V ramp};
+  \draw[fill=exist, draw=line] (4.35,2.42) rectangle (5.55,2.82) node[midway, font=\annfont] {0.655\,V};
+  \draw[fill=magl, draw=mag] (5.55,2.42) rectangle (7.90,2.82) node[midway, font=\annfont, text=mag] {5\,ms ramp};
+  \draw[fill=magl, draw=mag] (7.90,2.42) rectangle (10.25,2.82) node[midway, font=\annfont, text=mag] {5\,ms ramp};
+  \draw[fill=exist, draw=line] (10.25,2.42) rectangle (11.45,2.82) node[midway, font=\annfont] {0.655\,V};
+  \draw[fill=magl, draw=mag] (11.45,2.42) rectangle (15.80,2.82) node[midway, font=\annfont, text=mag] {Queued backlog (max lat. 1,391\,ms)};
+
+  \draw[fill=white, draw=existd, densely dashed] (2.00,1.84) rectangle (4.35,2.24) node[midway, font=\annfont, text=existd] {stalled};
+  \draw[fill=bluel, draw=blue] (4.35,1.84) rectangle (5.55,2.24) node[midway, font=\annfont] {Read 1};
+  \draw[fill=white, draw=existd, densely dashed] (5.55,1.84) rectangle (10.25,2.24) node[midway, font=\annfont, text=existd] {stalled on voltage ramps};
+  \draw[fill=bluel, draw=blue] (10.25,1.84) rectangle (11.45,2.24) node[midway, font=\annfont] {Read 2};
+  \draw[fill=magl, draw=mag] (11.45,1.84) rectangle (15.80,2.24) node[midway, font=\annfont, text=mag] {Deadline misses accumulate};
+
+  % ===== (b) On-Chip 10 us AC-IVFS + 4-Chip Asymmetric (Ours) =====
+  \node[ttl] at (0.0,1.32) {(b) ACCESS-Seq on-chip 10\,$\mu$s AC-IVFS and four-chip wake-up (0 late reads, 8.68\,ms max latency)};
+
+  \node[font=\annfont, anchor=east] at (1.85,0.82) {Chip 0 (0.655\,V)};
+  \node[font=\annfont, anchor=east] at (1.85,0.24) {Chips 1--3};
+
+  % Chip 0 rapid sleep -> 10us -> screen -> sleep -> screen (match!) -> sleep
+  \draw[fill=aqual, draw=aqua] (2.00,0.62) rectangle (3.30,1.02) node[midway, font=\annfont] {0.602\,V sleep};
+  \draw[fill=newl, draw=new]   (3.30,0.62) rectangle (4.45,1.02) node[midway, font=\annfont, text=new] {R1 (skip)};
+  \draw[fill=aqual, draw=aqua] (4.45,0.62) rectangle (6.20,1.02) node[midway, font=\annfont] {0.602\,V sleep};
+  \draw[fill=newl, draw=new]   (6.20,0.62) rectangle (7.45,1.02) node[midway, font=\annfont, text=new] {R2 (match)};
+  \draw[fill=aqual, draw=aqua] (7.45,0.62) rectangle (9.65,1.02) node[midway, font=\annfont] {0.602\,V sleep};
+  \draw[fill=newl, draw=new]   (9.65,0.62) rectangle (10.80,1.02) node[midway, font=\annfont, text=new] {R3 (skip)};
+  \draw[fill=aqual, draw=aqua] (10.80,0.62) rectangle (15.80,1.02) node[midway, font=\annfont] {0.602\,V retention sleep (0.002\,W static)};
+
+  % Chips 1-3 stay in retention sleep except when woken by R2 match!
+  \draw[fill=aqual, draw=aqua] (2.00,0.04) rectangle (7.55,0.44) node[midway, font=\annfont] {0.602\,V retention sleep ($>$98.8\% of reads)};
+  \draw[fill=newl, draw=new]   (7.55,0.04) rectangle (10.95,0.44) node[midway, font=\annfont, text=new] {0.803\,V burst full decode (R2)};
+  \draw[fill=aqual, draw=aqua] (10.95,0.04) rectangle (15.80,0.44) node[midway, font=\annfont] {Return to 0.602\,V sleep};
+
+  % AC-Link wake marker between R2 match and Chips 1-3 decode
+  \draw[ctl, draw=new, line width=0.75pt] (7.45,0.62) -- (7.55,0.44);
+  \node[font=\annfont, text=new, anchor=west] at (16.00,0.82) {10\,$\mu$s};
+  \node[font=\annfont, text=new, anchor=west] at (16.00,0.42) {wake};
+\end{tikzpicture}
+\end{document}

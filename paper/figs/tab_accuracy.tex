@@ -1,0 +1,13 @@
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Model (Greedy \texttt{b1}, INT32+SPU8)} & \textbf{HG002 ID} & \textbf{HG002} & \multicolumn{2}{c}{\textbf{Sepsis Full (Ret / Rej \%)}} & \textbf{Sepsis 6\,s} \\
+\cmidrule(lr){4-5}
+ & (\texttt{b5 / b1} \%) & Ret / FP (\%) & $\text{MQ}\ge 0$ & $\text{MQ}\ge 5$ & Ret / Rej (\%) \\
+\midrule
+TINYX011 (FP32 ref.) & --- & --- & 98.98 / 99.50 & 98.67 / 99.95 & --- \\
+Baseline Pure-INT8 ($B{=}12$) & 82.78 / 81.01 & 92.05 / 3.82 & 94.18 / 99.60 & 91.93 / 99.95 & 83.35 / 99.70 \\
+\textbf{Aligned-B16 (Full)} & 82.29 / \textbf{81.57} & \textbf{94.70 / 2.55} & \textbf{96.22 / 99.75} & \textbf{94.59 / 100.00} & \textbf{85.60 / 99.70} \\
+Aligned-B16 (2D $\tau{=}0.80$) & --- & 92.05 / \textbf{0.00} & 95.71 / 99.95 & 93.36 / 100.00 & 79.57 / 99.75 \\
+\textbf{Aligned-B8 (Full)} & \textbf{83.20 / 82.13} & \textbf{97.35} / 3.82 & \textbf{96.83 / 99.75} & \textbf{95.40 / 99.95} & \textbf{86.62 / 99.65} \\
+\bottomrule
+\end{tabular}

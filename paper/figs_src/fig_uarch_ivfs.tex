@@ -1,0 +1,87 @@
+\documentclass[tikz,border=1pt]{standalone}
+\newcommand\figscale{0.9712}
+\input{figstyle}
+\begin{document}
+% Microarchitecture detail figure (2 panels):
+% (a) Elastic 2D early-exit + hardware-exact INT8/SPU8 greedy CTC datapath.
+% (b) Closed-loop microsecond AC-IVFS + hardened PVT DVFS sensor controller.
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % ===== (a) 2D Early-Exit & SPU8 Greedy Datapath =====
+  \node[ttl] at (0.0,3.62) {(a) Elastic 2D early-exit and hardware-exact SPU8 datapath};
+
+  \node[blk, minimum width=1.45cm, minimum height=0.82cm] (inA) at (0.85,2.55)
+    {Input chunk\\[-1pt]{\sub INT8, 1\,s}};
+  \node[arith, minimum width=1.70cm, minimum height=0.82cm] (blk4) at (2.85,2.55)
+    {Mixer B1--4\\[-1pt]{\sub INT32 + pow2}};
+  \node[arith, minimum width=1.70cm, minimum height=0.82cm] (blk8) at (5.00,2.55)
+    {Mixer B5--8\\[-1pt]{\sub INT32 + pow2}};
+  \node[arith, minimum width=1.75cm, minimum height=0.82cm] (blk16) at (7.20,2.55)
+    {Mixer B9--16\\[-1pt]{\sub INT32 + pow2}};
+
+  \draw[dat] (inA.east) -- (blk4.west);
+  \draw[dat] (blk4.east) -- (blk8.west);
+  \draw[dat] (blk8.east) -- (blk16.west);
+
+  % Multi-exit taps dropping into SPU8 Softmax & confidence gate
+  \node[sel, minimum width=1.55cm, minimum height=0.78cm] (head) at (2.85,1.10)
+    {Exit head\\[-1pt]{\sub + blank bias}};
+  \node[arith, minimum width=1.95cm, minimum height=0.78cm] (spu) at (5.15,1.10)
+    {SPU8 Softmax\\[-1pt]{\sub 8-seg PWL LUT}};
+  \node[ctlu, minimum width=1.75cm, minimum height=0.78cm] (gate) at (7.45,1.10)
+    {2D Exit Gate\\[-1pt]{\sub conf $\ge \tau$ or match}};
+
+  % Tap bus from blocks 4, 8, 16 down to exit head
+  \draw[dat] (blk4.south) -- (head.north);
+  \draw[dat] (blk8.south) -- ++(0,-0.28) -| ($(head.north)+(0.35,0)$);
+  \draw[dat] (blk16.south) -- ++(0,-0.28) -| ($(head.north)+(0.35,0)$);
+  \fill[ink2] ($(blk8.south)+(0,-0.28)$) circle (0.035);
+
+  \draw[dat] (head.east) -- (spu.west);
+  \draw[dat] (spu.east) -- (gate.west);
+
+  % Clean feedback routed outside right edge of 2D Exit Gate -> Mixer B9-16 (zero box crossing!)
+  \draw[ctl, draw=new] (gate.east) -- ++(0.32,0) |- (blk16.east);
+  \node[font=\annfont, text=new, anchor=east] at (8.75,0.28) {halt deeper blocks};
+  \draw[ctl, draw=new] (gate.south) -- ++(0,-0.32) -| (2.85,0.40) -- ++(-1.55,0)
+    node[anchor=east, font=\annfont, text=new] {next chunk};
+
+  % ===== (b) Microsecond AC-IVFS & PVT Control Loop =====
+  \begin{scope}[shift={(9.35,0.0)}]
+    \node[ttl] at (0.0,3.62) {(b) Microsecond AC-IVFS and PVT-calibrated rail controller};
+
+    % Telemetry inputs on left
+    \node[ctlu, minimum width=1.95cm, minimum height=0.72cm] (qmon) at (1.10,2.82)
+      {Queue \& Stage\\[-1pt]{\sub Read arrival rate}};
+    \node[ctlu, minimum width=1.95cm, minimum height=0.72cm] (pvts) at (1.10,1.72)
+      {DVFS Sensor\\[-1pt]{\sub Hardened PVT IP}};
+    \node[st, minimum width=1.95cm, minimum height=0.72cm] (lut) at (1.10,0.62)
+      {Per-Chip V--f LUT\\[-1pt]{\sub 13 silicon gears}};
+
+    % Gear FSM in middle
+    \node[nblk, minimum width=2.35cm, minimum height=2.92cm] (fsm) at (3.95,1.72)
+      {\textbf{AC-IVFS FSM}\\[4pt]
+       {\sub Sleep: 0.602\,V / 281\,MHz}\\[2pt]
+       {\sub Screen: 0.655\,V / 356\,MHz}\\[2pt]
+       {\sub Decode: 0.803\,V / 588\,MHz}\\[2pt]
+       {\sub Burst: 1.220\,V / 1.11\,GHz}\\[4pt]
+       {\sub Switch time: 10\,$\mu$s}};
+
+    % Power switch & PLL outputs on right
+    \node[sel, minimum width=2.10cm, minimum height=0.92cm] (psw) at (7.05,2.45)
+      {Power Switch\\[-1pt]{\sub TVDD1 / TVDD2}};
+    \node[sel, minimum width=2.10cm, minimum height=0.92cm] (pll) at (7.05,0.98)
+      {PLL Clock Gen\\[-1pt]{\sub Glitch-free mux}};
+
+    \draw[ctl] (qmon.east) -- (fsm.west |- qmon.east);
+    \draw[ctl] (pvts.east) -- (fsm.west |- pvts.east);
+    \draw[bi]  (lut.east)  -- (fsm.west |- lut.east);
+    \draw[ctl, draw=new] (fsm.east |- psw.west) -- (psw.west);
+    \draw[ctl, draw=new] (fsm.east |- pll.west) -- (pll.west);
+
+    % Output labels
+    \draw[dat, draw=new, line width=0.8pt] (psw.east) -- ++(0.45,0);
+    \draw[dat, draw=new, line width=0.8pt] (pll.east) -- ++(0.45,0);
+    \node[font=\annfont, text=new, rotate=90] at (8.70,1.72) {to 4 chips};
+  \end{scope}
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,93 @@
+\documentclass[tikz,border=1pt]{standalone}
+\newcommand\figscale{1.0117}
+\input{figstyle}
+\begin{document}
+% System overview of ACCESS-Seq on the four-chip AC-Transformer-IVFS board.
+% Gray = baseline systolic-array core & SRAM; crimson = added screening, AC-Link wake-up, SPU, and AC-IVFS/PVT control.
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % ===== Data Path Enclosure (top) =====
+  \draw[draw=existd, densely dashed, rounded corners=2pt, line width=0.5pt] (0.0,2.35) rectangle (17.5,5.45);
+  \node[framehdr, anchor=west] at (0.35,5.45) {Four-Chip SRAM-Resident Data Path (18\,MB total on-chip SRAM, zero external DRAM weight traffic)};
+
+  % Clean two-swatch legend in top-left free space with generous spacing
+  \node[blk, minimum width=0.32cm, minimum height=0.20cm, inner sep=0] (lg1) at (0.35,4.96) {};
+  \node[font=\annfont, anchor=west] at (0.56,4.96) {Baseline};
+  \node[nblk, minimum width=0.32cm, minimum height=0.20cm, inner sep=0] (lg2) at (1.84,4.96) {};
+  \node[font=\annfont, text=new, anchor=west] at (2.05,4.96) {Added};
+
+  % Nanopore input stream
+  \node[blk, draw=blue, fill=bluel, minimum width=2.2cm, minimum height=1.50cm] (seq) at (1.35,3.88)
+    {Nanopore\\[-1pt]Sequencer\\[-1pt]{\sub Streaming chunks}};
+
+  % Chip 0 dashed enclosure
+  \draw[draw=new, densely dashed, rounded corners=2pt, line width=0.6pt] (3.00,2.55) rectangle (9.00,5.15);
+  \node[framehdr, text=new, anchor=west] at (3.20,5.15) {Chip 0: Always-On Screening (0.655\,V)};
+
+  \node[blk, minimum width=1.65cm, minimum height=0.95cm] (sram0) at (4.05,4.28)
+    {4.5\,MB SRAM\\[-1pt]{\sub 543\,KB model}};
+  \node[blk, minimum width=1.65cm, minimum height=0.95cm] (sa0) at (6.08,4.28)
+    {64$\times$64 Array\\[-1pt]{\sub 97.2\% util.}};
+  \node[nblk, minimum width=1.55cm, minimum height=0.95cm] (spu0) at (8.05,4.28)
+    {SPU8 + Exit\\[-1pt]{\sub Greedy CTC}};
+  \node[nblk, minimum width=5.55cm, minimum height=0.58cm] (scr0) at (6.00,3.08)
+    {2D Early-Exit Monitor {\sub (prefix length $\times$ depth)}};
+
+  \draw[dat] (seq.east) -- (sram0.west |- seq.east);
+  \draw[dat] (sram0.east) -- (sa0.west);
+  \draw[dat] (sa0.east) -- (spu0.west);
+  \draw[ctl, draw=new] (spu0.south) -- (spu0.south |- scr0.north);
+  \draw[ctl, draw=new] (scr0.north -| sa0.south) -- (sa0.south);
+
+  % AC-Link interconnect block
+  \node[nblk, minimum width=1.50cm, minimum height=1.25cm] (link) at (10.15,4.28)
+    {AC-Link\\[-1pt]{\sub Wake fabric}\\[-1pt]{\sub $<$1.2\% reads}};
+  \draw[dat, draw=new, line width=0.8pt] (spu0.east) -- (link.west);
+
+  % Reject path cleanly exiting below Chip 0
+  \draw[dat, draw=existd] (scr0.south -| spu0.south) -- ++(0,-0.46)
+    node[anchor=west, font=\annfont, text=ink2, xshift=2pt, yshift=3pt] {$>$99.7\% rejected / ReadUntil eject};
+
+  % Chips 1-3 enclosure
+  \draw[draw=existd, densely dashed, rounded corners=2pt, line width=0.6pt] (11.40,2.55) rectangle (17.28,5.15);
+  \node[framehdr, anchor=west] at (11.60,5.15) {Chips 1--3: On-Demand Full Basecalling (13.5\,MB SRAM)};
+
+  % Three stacked chip lanes inside Chips 1-3 (gap >= 0.45cm for <-> arrows)
+  \foreach \idx/\cy/\lbl in {1/4.58/Chip 1 (Layers 1--L1), 2/3.86/Chip 2 (Layers L1--L2), 3/3.14/Chip 3 (Layers L2--Out)} {
+    \node[blk, minimum width=3.15cm, minimum height=0.54cm] (ch\idx) at (13.20,\cy)
+      {\lbl};
+    \node[st, minimum width=1.60cm, minimum height=0.54cm] (sm\idx) at (16.25,\cy)
+      {4.5\,MB SRAM};
+    \draw[bi] (ch\idx.east) -- (sm\idx.west);
+  }
+  % AC-Link fan-out bus to Chips 1-3
+  \draw[dat, draw=new, line width=0.8pt] (link.east) -- (11.18,4.28) |- (ch1.west);
+  \draw[dat, draw=new, line width=0.8pt] (link.east) -- (11.18,4.28) |- (ch2.west);
+  \draw[dat, draw=new, line width=0.8pt] (link.east) -- (11.18,4.28) |- (ch3.west);
+  \fill[new] (11.18,4.28) circle (0.045);
+
+  % ===== Control Plane (bottom) =====
+  \draw[draw=new, densely dashed, rounded corners=2pt, line width=0.5pt] (0.0,0.0) rectangle (17.5,2.02);
+  \node[framehdr, text=new, anchor=west] at (0.35,2.02) {Microsecond AC-IVFS \& PVT Control Plane};
+
+  \node[nblk, minimum width=3.55cm, minimum height=1.18cm] (pvt) at (2.15,1.00)
+    {PVT DVFS Sensors\\[-1pt]{\sub Per-chip delay \& aging}\\[-1pt]{\sub 5\,kS/s ADC monitor}};
+  \node[nblk, minimum width=4.30cm, minimum height=1.18cm] (ivfs) at (7.05,1.00)
+    {AC-IVFS Power Controller\\[-1pt]{\sub Queue + 2D exit $\rightarrow$ gear}\\[-1pt]{\sub 10\,$\mu$s on-chip V--f switch}};
+  \node[st, draw=new, minimum width=3.55cm, minimum height=1.18cm] (vftab) at (11.95,1.00)
+    {Per-Chip V--f Tables\\[-1pt]{\sub 0.602\,V sleep \textbar{} 0.655\,V screen}\\[-1pt]{\sub 0.803--1.220\,V burst decode}};
+  \node[blk, minimum width=2.45cm, minimum height=1.18cm] (rails) at (15.85,1.00)
+    {Dual Power Rails\\[-1pt]{\sub Independent per chip}\\[-1pt]{\sub TVDD1 / TVDD2}};
+
+  \draw[ctl, draw=new] (pvt.east) -- (ivfs.west);
+  \draw[bi, draw=new] (ivfs.east) -- (vftab.west);
+  \draw[ctl, draw=new] (vftab.east) -- (rails.west);
+
+  % Telemetry down from Chip 0 to AC-IVFS (well right of Control Plane header!)
+  \draw[ctl, draw=new, line width=0.75pt] (6.45,2.79) -- (6.45,1.59);
+  \node[font=\annfont, text=new, anchor=west] at (6.54,2.18) {exit, queue};
+
+  % Power control up from Dual Rails to Chips 1-3
+  \draw[ctl, draw=new, line width=0.75pt] (15.85,1.59) -- (15.85,2.55);
+  \node[font=\annfont, text=new, anchor=west] at (15.92,2.18) {sleep / boost};
+\end{tikzpicture}
+\end{document}

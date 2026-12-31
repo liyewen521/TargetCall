@@ -1,0 +1,52 @@
+\documentclass[tikz,border=1pt]{standalone}
+\newcommand\figscale{0.9537}
+\input{figstyle}
+\begin{document}
+% Before/after concept figure comparing unaligned (W=32, C=96) vs. 64x64-aligned (W=64, C=64)
+% mapping on the 64x64 systolic array, plus 2D early-exit structure.
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % ===== (a) Unaligned Baseline =====
+  \node[ttl] at (0.0,3.25) {(a) Unaligned baseline ($W{=}32, C{=}96$)};
+  \def\s{0.52}
+  % 4x4 grid representing 64x64 systolic array (each cell = 16x16 MAC sub-tile)
+  \begin{scope}[shift={(0.25,0.85)}]
+    \foreach \r in {0,1,2,3} {
+      \foreach \c in {0,1,2,3} {
+        % Token mix fills only top-left 2x2 (25%); show wasted salmon tiles!
+        \ifnum\r>1
+          \ifnum\c<2
+            \node[cell, fill=exist, minimum size=\s cm] at ({\c*\s},{\r*\s}) {};
+          \else
+            \node[cell, fill=magl, draw=mag, minimum size=\s cm] at ({\c*\s},{\r*\s}) {};
+          \fi
+        \else
+          \node[cell, fill=magl, draw=mag, minimum size=\s cm] at ({\c*\s},{\r*\s}) {};
+        \fi
+      }
+    }
+    % Outer 64x64 frame
+    \draw[draw=line, line width=0.8pt] ({-0.5*\s},{-0.5*\s}) rectangle ({3.5*\s},{3.5*\s});
+  \end{scope}
+  \node[font=\annfont, align=center] at (1.03,0.18) {Token: 25\% active (231K cyc)\\[-1pt]{\color{mag}58.2\% overall MACs idle}};
+
+  % ===== (b) Hardware-Aligned (Ours) =====
+  \node[ttl] at (4.35,3.25) {(b) Aligned Pure-INT8 ($W{=}64, C{=}64$)};
+  \begin{scope}[shift={(4.60,0.85)}]
+    \foreach \r in {0,1,2,3} {
+      \foreach \c in {0,1,2,3} {
+        \node[cell, fill=newl, draw=new, minimum size=\s cm] at ({\c*\s},{\r*\s}) {};
+      }
+    }
+    \draw[draw=new, line width=0.8pt] ({-0.5*\s},{-0.5*\s}) rectangle ({3.5*\s},{3.5*\s});
+  \end{scope}
+  \node[font=\annfont, text=new, align=center] at (5.38,0.18) {100\% tile fill (89K cyc, 2.59$\times$)\\[-1pt]97.2\% overall array util.};
+
+  % Compact 3-swatch legend along right margin of (b)
+  \node[cell, fill=exist, minimum size=0.25cm] at (7.05,2.40) {};
+  \node[font=\annfont, anchor=west] at (7.25,2.40) {Base};
+  \node[cell, fill=magl, draw=mag, minimum size=0.25cm] at (7.05,1.90) {};
+  \node[font=\annfont, text=mag, anchor=west] at (7.25,1.90) {Idle};
+  \node[cell, fill=newl, draw=new, minimum size=0.25cm] at (7.05,1.40) {};
+  \node[font=\annfont, text=new, anchor=west] at (7.25,1.40) {Ours};
+\end{tikzpicture}
+\end{document}

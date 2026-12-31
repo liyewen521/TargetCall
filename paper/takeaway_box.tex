@@ -1,0 +1,25 @@
+% Restrained Mutlu-style Takeaway / Key-Insight callout box (zero extra packages beyond xcolor).
+% Neutral light-gray background (#F4F4F4) + full-height 2pt left accent bar matching figstyle.tex (#B1001C).
+% Usage:
+%   \input{takeaway_box}
+%   \takeawaybox{Key Takeaway}{Eliminating off-chip weight streaming drives 2.5$\times$ speedup ...}
+\RequirePackage{xcolor}
+\definecolor{tkBg}{HTML}{F4F4F4}
+\definecolor{tkAccent}{HTML}{B1001C}
+\definecolor{tkText}{HTML}{1A1A1A}
+
+\newsavebox{\tkboxcontent}
+\newcommand{\takeawaybox}[2]{%
+  \par\vspace{4pt}\noindent%
+  \sbox{\tkboxcontent}{%
+    \setlength{\fboxsep}{5pt}%
+    \colorbox{tkBg}{%
+      \parbox{\dimexpr\columnwidth-2\fboxsep-2.4pt\relax}{%
+        \color{tkText}\small\textbf{#1:} #2%
+      }%
+    }%
+  }%
+  {\color{tkAccent}\rule[-\dp\tkboxcontent]{2.4pt}{\dimexpr\ht\tkboxcontent+\dp\tkboxcontent\relax}}%
+  \usebox{\tkboxcontent}%
+  \par\vspace{4pt}%
+}
